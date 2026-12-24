@@ -3,8 +3,9 @@
 Aplicación de escritorio **Windows Desktop (x64)** desarrollada en **Flutter** como visualizador oficial, gestor de fases y repositorio local estructurado de apoyo al Director de Apuestas para el cuaderno **«JOBS: Análisis y Predicción de Quinielas SELAE»**.
 
 - **Binario Windows:** `La_Quiniplaya_Gestor_de_Predicciones.exe`
-- **Versión:** `1.1.0+2`
+- **Versión:** `1.1.1+3`
 - **SDK:** Flutter `3.41.4` / Dart `3.11.1`
+- **Repositorio GitHub:** `https://github.com/jpluengo2/quiniplaya_gestor_predicciones`
 - **Documentación técnica completa:** [docs/ARQUITECTURA_Y_PROYECTO.md](docs/ARQUITECTURA_Y_PROYECTO.md) y [docs/GUIA_OPERATIVA_Y_PROTOCOLO.md](docs/GUIA_OPERATIVA_Y_PROTOCOLO.md)
 
 ---

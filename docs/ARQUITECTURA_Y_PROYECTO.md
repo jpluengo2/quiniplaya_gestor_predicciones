@@ -1,8 +1,9 @@
 # Documentación Técnica y Arquitectura — «La Quiniplaya: Gestor de Predicciones»
 
-> **Versión:** `1.1.0+2` · **SDK:** Flutter `3.41.4` / Dart `3.11.1`  
+> **Versión:** `1.1.1+3` · **SDK:** Flutter `3.41.4` / Dart `3.11.1`  
 > **Plataforma objetivo:** Windows Desktop (x64)  
 > **Ejecutable:** `La_Quiniplaya_Gestor_de_Predicciones.exe`  
+> **Repositorio GitHub:** `https://github.com/jpluengo2/quiniplaya_gestor_predicciones`  
 > **Cuaderno de análisis vinculado:** *JOBS: Análisis y Predicción de Quinielas SELAE*
 
 ---
@@ -89,11 +90,11 @@ Precreado junto al ejecutable tanto en el paquete portable `.zip` como en el ins
 
 ---
 
-## 4. Decisiones de Diseño Visual y Ergonomía (v1.1.0)
+## 4. Decisiones de Diseño Visual y Ergonomía (v1.1.1)
 
 - **Barra superior única con estado:** El estado operativo de la jornada seleccionada figura exclusivamente en el título de la barra superior (`La Quiniplaya · Jornada XX (2026-27) — ...`), evitando ruido visual en los 4 paneles.
-- **Menús operativos centralizados:** `Operaciones` (las 3 cargas + Chuleta de Prompts + Borrar jornada), `Carpetas` (acceso directo en Explorador a la raíz y las 5 subcarpetas) y `Descargas` (exportación a PDF de Boleto Maestro, Informe de Predicción sin `.txt` e Informe de Auditoría).
+- **Menús operativos centralizados:** `Operaciones` (todas las cargas y el borrado de jornadas, sin botones duplicados dentro de los paneles), `Carpetas` (acceso directo en Explorador a la raíz y las 5 subcarpetas) y `Descargas` (exportación a PDF de Boleto Maestro, Informe de Predicción sin `.txt` e Informe de Auditoría).
 - **Panel 1 (Jornadas — Gama amarilla):** Orden descendente por número de jornada, tarjeta adaptativa con temporada en badge amarillo (arriba derecha) y ROI (abajo derecha) que colapsa limpiamente a Jornada + Fecha en anchos estrechos.
-- **Panel 2 (Boleto Maestro — Fondo azul suave):** Diseño visual tipo boleto SELAE con casillas `[1][X][2]` y `[0][1][2][M]` ×2 para el Pleno al 15, columna `Real` delante (en blanco hasta cargar resultados), 4 estrategias en columnas diferenciadas, `% LAE` y `% Real` detrás con indicadores de valor esperado, y cuadro de escrutinio ajustado al mismo ancho exacto que el boleto.
-- **Panel 3 (Predicción — Fondo blanco):** Lectura optimizada de Markdown GFM con bandeja inferior para consultar/abrir archivos `.txt` (excluidos de la exportación PDF).
-- **Panel 4 (Post-Jornada):** Línea económica/ROI, auditoría local cruzada, sección 1 presentada con el mismo diseño visual del Boleto Maestro incorporando columna independiente de **Marcador / Goles**, seguida del resto del informe Markdown de auditoría.
+- **Panel 2 (Boleto Maestro — Fondo azul suave):** Diseño visual compacto tipo boleto SELAE con casillas `[1][X][2]` y `[0][1][2][M]` ×2 para el Pleno al 15, columna `REAL` delante (en blanco hasta cargar resultados), pronósticos jugados en **rojo boleto** en Fase 1 (y verde/rojo acierto-fallo en Fase 2), `% LAE` y `% REAL` detrás con indicadores de valor esperado, y cuadro de escrutinio ajustado al mismo ancho exacto que el boleto.
+- **Panel 3 (Predicción — Fondo blanco):** Lectura optimizada de Markdown GFM con bandeja inferior para consultar/abrir archivos `.txt` (excluidos de la exportación PDF). En la importación simultánea, la pestaña `.txt` presenta cabeceras clicables que muestran el archivo completo para supervisión antes de la confirmación global.
+- **Panel 4 (Post-Jornada):** Línea económica/ROI, auditoría local cruzada, sección 1 presentada con el mismo diseño visual del Boleto Maestro incorporando columna independiente de **Goles / Marcador**, seguida del resto del informe Markdown de auditoría.

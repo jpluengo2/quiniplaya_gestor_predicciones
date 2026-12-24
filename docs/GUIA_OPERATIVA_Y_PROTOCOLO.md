@@ -11,7 +11,7 @@ Todas las cargas y el borrado de jornadas se ejecutan desde el menú superior **
 
 2. **2. Importar predicción y reducciones (`.md` + `.txt`):**
    - Selecciona a la vez el informe técnico `.md` y los archivos auxiliares `.txt` de reducción (0, 1, 2 o 3+), o pégalos desde el portapapeles.
-   - El diálogo valida simultáneamente el informe Markdown (pestaña 1) y todos los archivos `.txt` (pestaña 2), informando el número de líneas de cada archivo (admite cualquier número, incluso `0` con aviso explícito) y comprobando los 14 signos válidos `[1, X, 2]` por línea.
+   - El diálogo valida simultáneamente el informe Markdown (pestaña 1) y los archivos `.txt` (pestaña 2), mostrando las cabeceras clicables de cada fichero `.txt` (número de líneas —admite incluso `0` con aviso explícito— y validación de 14 signos `[1, X, 2]`): al pulsar cualquier cabecera se visualiza el archivo completo antes de pulsar la confirmación global.
    - Al confirmar, renombra y guarda en `02_predicciones/JXX_<temporada>_prediccion.md` y `04_reducciones/JXX_<temporada>_reduccion_<estrategia>.txt`.
 
 3. **3. Importar resultados y post-jornada (`.json` + `.md`):**

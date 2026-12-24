@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -5,11 +7,27 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:quiniplaya_gestor_predicciones/main.dart';
 import 'package:quiniplaya_gestor_predicciones/providers/quiniplaya_provider.dart';
+import 'package:quiniplaya_gestor_predicciones/services/local_storage_service.dart';
 
 void main() {
-  setUp(() {
+  late Directory tempDir;
+
+  setUp(() async {
     SharedPreferences.setMockInitialValues({});
+    tempDir = await Directory.systemTemp.createTemp('quiniplaya_widget_test_');
   });
+
+  tearDown(() async {
+    if (await tempDir.exists()) {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  QuiniplayaProvider buildTestProvider() {
+    return QuiniplayaProvider(
+      storageService: LocalStorageService(rootPath: tempDir.path),
+    );
+  }
 
   testWidgets('Fase 1: renderiza 4 paneles, zoom lógico y controles de columna',
       (tester) async {
@@ -20,7 +38,7 @@ void main() {
 
     await tester.pumpWidget(
       ChangeNotifierProvider(
-        create: (_) => QuiniplayaProvider(),
+        create: (_) => buildTestProvider(),
         child: const QuiniplayaApp(),
       ),
     );
@@ -93,7 +111,7 @@ void main() {
 
     await tester.pumpWidget(
       ChangeNotifierProvider(
-        create: (_) => QuiniplayaProvider(),
+        create: (_) => buildTestProvider(),
         child: const QuiniplayaApp(),
       ),
     );

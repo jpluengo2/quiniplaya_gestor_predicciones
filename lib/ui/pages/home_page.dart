@@ -3,7 +3,20 @@ import 'package:multi_split_view/multi_split_view.dart';
 import 'package:provider/provider.dart';
 
 import '../../config/app_theme.dart';
+import '../../models/jornada_model.dart';
 import '../../providers/quiniplaya_provider.dart';
+import '../../services/local_storage_service.dart';
+import '../delegates/jornada_search_delegate.dart';
+import '../dialogs/alta_jornada_dialog.dart';
+import '../dialogs/chuleta_prompts_dialog.dart';
+import '../dialogs/delete_jornada_dialog.dart';
+import '../dialogs/import_prediccion_dialog.dart';
+import '../dialogs/import_resultados_dialog.dart';
+import '../dialogs/settings_dialog.dart';
+import '../panels/boleto_panel.dart';
+import '../panels/jornadas_list_panel.dart';
+import '../panels/post_jornada_panel.dart';
+import '../panels/prediccion_panel.dart';
 import '../widgets/panel_card.dart';
 
 /// Identificador de las 4 columnas principales de escritorio.
@@ -18,9 +31,16 @@ enum _MenuAction {
   altaJornada,
   importarPrediccion,
   importarResultados,
-  borrarJornada,
   chuletaPrompts,
-  abrirRepositorio,
+  borrarJornada,
+}
+
+enum _FolderAction {
+  root,
+  jornadas,
+  predicciones,
+  resultados,
+  reducciones,
 }
 
 /// Pantalla principal de «La Quiniplaya: Gestor de Predicciones».
@@ -92,7 +112,7 @@ class _HomePageState extends State<HomePage> {
   void _minimizePanel(QuiniplayaPanelId panelId) {
     final visible = _visiblePanels;
     if (_maximizedPanel == null && visible.length <= 1) {
-      _showInfoSnackBar('Debe permanecer al menos un panel visible.');
+      _showSnackBar('Debe permanecer al menos un panel visible.');
       return;
     }
     setState(() {
@@ -134,86 +154,157 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  void _showInfoSnackBar(String message) {
+  void _showSnackBar(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _handleMenuAction(_MenuAction action) {
-    final label = switch (action) {
-      _MenuAction.altaJornada => 'Alta de jornada (Fase 3)',
-      _MenuAction.importarPrediccion =>
-        'Importar predicción y reducciones (Fase 3)',
-      _MenuAction.importarResultados =>
-        'Importar resultados y post-jornada (Fase 3)',
-      _MenuAction.borrarJornada => 'Borrar jornada (Fase 3)',
-      _MenuAction.chuletaPrompts => 'Chuleta de Prompts JOBS (Fase 3)',
-      _MenuAction.abrirRepositorio => 'Abrir repositorio local (Fase 2/3)',
-    };
-    _showInfoSnackBar('$label — disponible en la siguiente fase.');
+  Future<void> _openAltaJornadaDialog() async {
+    final saved = await showDialog<JornadaModel>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AltaJornadaDialog(),
+    );
+    if (!mounted || saved == null) return;
+    _showSnackBar(
+      '${saved.etiquetaCorta} dada de alta (jornada_validada) en 01_jornadas/.',
+    );
   }
 
-  void _showSettingsDialog() {
-    showDialog<void>(
+  Future<void> _openImportPrediccionDialog() async {
+    final jornada = context.read<QuiniplayaProvider>().selectedJornada;
+    if (jornada == null) {
+      _showSnackBar('Selecciona primero una jornada.');
+      return;
+    }
+    if (jornada.estado != JornadaEstado.jornadaValidada) {
+      _showSnackBar(
+        'La ${jornada.etiquetaCorta} ya tiene la predicción sellada o está cerrada.',
+      );
+      return;
+    }
+
+    final updated = await showDialog<JornadaModel>(
       context: context,
-      builder: (ctx) {
-        return Consumer<QuiniplayaProvider>(
-          builder: (context, provider, _) {
-            return AlertDialog(
-              title: const Row(
-                children: [
-                  Icon(Icons.settings_outlined),
-                  SizedBox(width: 10),
-                  Text('Ajustes'),
-                ],
-              ),
-              content: SizedBox(
-                width: 420,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SwitchListTile(
-                      title: const Text(
-                        'Modo oscuro',
-                        style: TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: const Text(
-                        'Tema global persistente para paneles y diálogos',
-                      ),
-                      secondary: Icon(
-                        provider.isDarkMode
-                            ? Icons.dark_mode
-                            : Icons.light_mode,
-                      ),
-                      value: provider.isDarkMode,
-                      onChanged: provider.toggleDarkMode,
-                    ),
-                    const Divider(),
-                    ListTile(
-                      leading: const Icon(Icons.calendar_month_outlined),
-                      title: const Text('Temporada activa'),
-                      subtitle: Text(provider.temporadaActiva),
-                    ),
-                    const ListTile(
-                      leading: Icon(Icons.info_outline),
-                      title: Text('La Quiniplaya: Gestor de Predicciones'),
-                      subtitle: Text('Windows Desktop · v1.0.0'),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Cerrar'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      barrierDismissible: false,
+      builder: (_) => ImportPrediccionDialog(jornada: jornada),
     );
+    if (!mounted || updated == null) return;
+    _showSnackBar(
+      'Predicción y reducciones de ${updated.etiquetaCorta} selladas (prediccion_validada).',
+    );
+  }
+
+  Future<void> _openImportResultadosDialog() async {
+    final jornada = context.read<QuiniplayaProvider>().selectedJornada;
+    if (jornada == null) {
+      _showSnackBar('Selecciona primero una jornada.');
+      return;
+    }
+    if (jornada.estado != JornadaEstado.prediccionValidada) {
+      _showSnackBar(
+        'Para importar resultados, la ${jornada.etiquetaCorta} debe estar en estado «Predicción sellada».',
+      );
+      return;
+    }
+
+    final closed = await showDialog<JornadaModel>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => ImportResultadosDialog(jornada: jornada),
+    );
+    if (!mounted || closed == null) return;
+    // Si el Panel 4 estaba minimizado durante la pre-jornada, lo restauramos al cerrar.
+    if (_minimizedPanels.contains(QuiniplayaPanelId.postJornada)) {
+      _restoreSinglePanel(QuiniplayaPanelId.postJornada);
+    }
+    _showSnackBar(
+      '${closed.etiquetaCorta} cerrada y auditada (jornada_cerrada).',
+    );
+  }
+
+  Future<void> _openDeleteJornadaDialog([JornadaModel? target]) async {
+    final jornada =
+        target ?? context.read<QuiniplayaProvider>().selectedJornada;
+    if (jornada == null) {
+      _showSnackBar('No hay ninguna jornada seleccionada para borrar.');
+      return;
+    }
+
+    final deletedCount = await showDialog<int>(
+      context: context,
+      builder: (_) => DeleteJornadaDialog(jornada: jornada),
+    );
+    if (!mounted || deletedCount == null) return;
+    _showSnackBar(
+      '${jornada.etiquetaCorta} eliminada ($deletedCount archivos borrados en las 4 carpetas).',
+    );
+  }
+
+  Future<void> _openChuletaDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const ChuletaPromptsDialog(),
+    );
+  }
+
+  Future<void> _openSettingsDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const SettingsDialog(),
+    );
+  }
+
+  Future<void> _cargarEjemploJ31() async {
+    try {
+      final j =
+          await context.read<QuiniplayaProvider>().cargarEjemploJornada31();
+      if (!mounted) return;
+      _showSnackBar(
+        'Jornada de ejemplo ${j.etiquetaCorta} cargada con éxito.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _showSnackBar('No se pudo cargar la Jornada 31 de ejemplo: $e');
+    }
+  }
+
+  Future<void> _openSearch() async {
+    final provider = context.read<QuiniplayaProvider>();
+    final selected = await showSearch<JornadaModel?>(
+      context: context,
+      delegate: JornadaSearchDelegate(provider),
+    );
+    if (!mounted || selected == null) return;
+    await provider.selectJornada(selected);
+  }
+
+  void _handleMenuAction(_MenuAction action) {
+    switch (action) {
+      case _MenuAction.altaJornada:
+        _openAltaJornadaDialog();
+      case _MenuAction.importarPrediccion:
+        _openImportPrediccionDialog();
+      case _MenuAction.importarResultados:
+        _openImportResultadosDialog();
+      case _MenuAction.chuletaPrompts:
+        _openChuletaDialog();
+      case _MenuAction.borrarJornada:
+        _openDeleteJornadaDialog();
+    }
+  }
+
+  Future<void> _handleFolderAction(_FolderAction action) async {
+    final provider = context.read<QuiniplayaProvider>();
+    final subfolder = switch (action) {
+      _FolderAction.root => null,
+      _FolderAction.jornadas => LocalStorageService.dirJornadas,
+      _FolderAction.predicciones => LocalStorageService.dirPredicciones,
+      _FolderAction.resultados => LocalStorageService.dirResultados,
+      _FolderAction.reducciones => LocalStorageService.dirReducciones,
+    };
+    await provider.openFolderInExplorer(subfolder);
   }
 
   String _panelTitle(QuiniplayaPanelId id) {
@@ -248,6 +339,25 @@ class _HomePageState extends State<HomePage> {
     QuiniplayaPanelId id, {
     bool isCompact = false,
   }) {
+    final child = switch (id) {
+      QuiniplayaPanelId.jornadas => JornadasListPanel(
+          onNuevaJornada: _openAltaJornadaDialog,
+          onBorrarJornada: _openDeleteJornadaDialog,
+          onCargarEjemploJ31: _cargarEjemploJ31,
+          isCompact: isCompact,
+        ),
+      QuiniplayaPanelId.boleto => BoletoPanel(
+          onImportarPrediccion: _openImportPrediccionDialog,
+          onImportarResultados: _openImportResultadosDialog,
+        ),
+      QuiniplayaPanelId.prediccion => PrediccionPanel(
+          onImportarPrediccion: _openImportPrediccionDialog,
+        ),
+      QuiniplayaPanelId.postJornada => PostJornadaPanel(
+          onImportarResultados: _openImportResultadosDialog,
+        ),
+    };
+
     return PanelCard(
       key: ValueKey('panel_card_${id.name}'),
       title: _panelTitle(id),
@@ -257,53 +367,7 @@ class _HomePageState extends State<HomePage> {
       onMinimize: isCompact ? null : () => _minimizePanel(id),
       onRestore: isCompact ? null : _restoreDefaultLayout,
       onToggleMaximize: isCompact ? null : () => _toggleMaximizePanel(id),
-      child: _buildPanelPlaceholder(context, id),
-    );
-  }
-
-  Widget _buildPanelPlaceholder(BuildContext context, QuiniplayaPanelId id) {
-    final theme = Theme.of(context);
-    final subtitle = switch (id) {
-      QuiniplayaPanelId.jornadas =>
-        'Listado de jornadas ordenadas con estado (Alta / Predicción / Cerrada) y ROI global.',
-      QuiniplayaPanelId.boleto =>
-        'Tabla comparativa viva de los 15 partidos, % LAE vs. Prob. Real, 4 estrategias y resultados.',
-      QuiniplayaPanelId.prediccion =>
-        'Informe técnico de inferencia en Markdown y acceso a archivos .txt de reducción.',
-      QuiniplayaPanelId.postJornada =>
-        'Informe de auditoría post-jornada, escrutinio oficial SELAE y balance económico.',
-    };
-
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              _panelIcon(id),
-              size: 40,
-              color: _panelColor(id).withValues(alpha: 0.7),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              _panelTitle(id),
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              subtitle,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
+      child: child,
     );
   }
 
@@ -337,7 +401,9 @@ class _HomePageState extends State<HomePage> {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Text(
-            _maximizedPanel != null ? 'Vista maximizada:' : 'Paneles minimizados:',
+            _maximizedPanel != null
+                ? 'Vista maximizada:'
+                : 'Paneles minimizados:',
             style: theme.textTheme.labelMedium?.copyWith(
               fontWeight: FontWeight.w600,
               color: theme.colorScheme.onSurfaceVariant,
@@ -370,8 +436,22 @@ class _HomePageState extends State<HomePage> {
     final temporada = context.select<QuiniplayaProvider, String>(
       (p) => p.temporadaActiva,
     );
+    final selected = context.select<QuiniplayaProvider, JornadaModel?>(
+      (p) => p.selectedJornada,
+    );
+    final puedePred = context.select<QuiniplayaProvider, bool>(
+      (p) => p.puedeImportarPrediccion,
+    );
+    final puedeRes = context.select<QuiniplayaProvider, bool>(
+      (p) => p.puedeImportarResultados,
+    );
+
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+
+    final subtitleText = selected != null
+        ? '· Jornada ${selected.numeroJornada.toString().padLeft(2, '0')} (${selected.temporada}) — ${selected.estado.label}'
+        : '· Gestor de Predicciones ($temporada)';
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -396,9 +476,9 @@ class _HomePageState extends State<HomePage> {
                 ),
                 children: [
                   TextSpan(
-                    text: '· Gestor de Predicciones ($temporada)',
+                    text: subtitleText,
                     style: const TextStyle(
-                      fontSize: 15,
+                      fontSize: 14.5,
                       fontWeight: FontWeight.normal,
                       color: Colors.white70,
                     ),
@@ -407,26 +487,30 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
             actions: [
+              // --- MENÚ OPERATIVO PRINCIPAL ---
               PopupMenuButton<_MenuAction>(
-                tooltip: 'Menú operativo',
-                icon: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.menu_open_rounded),
-                    SizedBox(width: 4),
-                    Text(
-                      'Operaciones',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Icon(Icons.arrow_drop_down),
-                  ],
-                ),
+                tooltip: 'Operaciones de jornada',
                 onSelected: _handleMenuAction,
-                itemBuilder: (context) => const [
-                  PopupMenuItem(
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.menu_open_rounded, size: 20),
+                      SizedBox(width: 5),
+                      Text(
+                        'Operaciones',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Icon(Icons.arrow_drop_down, size: 18),
+                    ],
+                  ),
+                ),
+                itemBuilder: (context) => [
+                  const PopupMenuItem(
                     value: _MenuAction.altaJornada,
                     child: ListTile(
                       dense: true,
@@ -437,7 +521,8 @@ class _HomePageState extends State<HomePage> {
                   ),
                   PopupMenuItem(
                     value: _MenuAction.importarPrediccion,
-                    child: ListTile(
+                    enabled: puedePred,
+                    child: const ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.upload_file_outlined),
@@ -446,15 +531,16 @@ class _HomePageState extends State<HomePage> {
                   ),
                   PopupMenuItem(
                     value: _MenuAction.importarResultados,
-                    child: ListTile(
+                    enabled: puedeRes,
+                    child: const ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.fact_check_outlined),
                       title: Text('3. Importar resultados y post-jornada'),
                     ),
                   ),
-                  PopupMenuDivider(),
-                  PopupMenuItem(
+                  const PopupMenuDivider(),
+                  const PopupMenuItem(
                     value: _MenuAction.chuletaPrompts,
                     child: ListTile(
                       dense: true,
@@ -463,19 +549,11 @@ class _HomePageState extends State<HomePage> {
                       title: Text('Chuleta de Prompts (JOBS)'),
                     ),
                   ),
-                  PopupMenuItem(
-                    value: _MenuAction.abrirRepositorio,
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.folder_open_outlined),
-                      title: Text('Abrir repositorio local'),
-                    ),
-                  ),
-                  PopupMenuDivider(),
+                  const PopupMenuDivider(),
                   PopupMenuItem(
                     value: _MenuAction.borrarJornada,
-                    child: ListTile(
+                    enabled: selected != null,
+                    child: const ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.delete_outline, color: Colors.red),
@@ -484,6 +562,79 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ],
               ),
+
+              // --- SUBMENÚ CARPETAS DEL REPOSITORIO ---
+              PopupMenuButton<_FolderAction>(
+                tooltip: 'Abrir carpetas en Explorador de Windows',
+                onSelected: _handleFolderAction,
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.folder_open_outlined, size: 19),
+                      SizedBox(width: 5),
+                      Text(
+                        'Carpetas',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Icon(Icons.arrow_drop_down, size: 18),
+                    ],
+                  ),
+                ),
+                itemBuilder: (context) => const [
+                  PopupMenuItem(
+                    value: _FolderAction.root,
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.folder_special_outlined),
+                      title: Text('Repositorio principal'),
+                    ),
+                  ),
+                  PopupMenuDivider(),
+                  PopupMenuItem(
+                    value: _FolderAction.jornadas,
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.folder_outlined),
+                      title: Text('01_jornadas/'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: _FolderAction.predicciones,
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.folder_outlined),
+                      title: Text('02_predicciones/'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: _FolderAction.resultados,
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.folder_outlined),
+                      title: Text('03_resultados/'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: _FolderAction.reducciones,
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.folder_outlined),
+                      title: Text('04_reducciones/'),
+                    ),
+                  ),
+                ],
+              ),
+
               if (!isCompact)
                 IconButton(
                   icon: const Icon(Icons.view_column_outlined),
@@ -493,13 +644,12 @@ class _HomePageState extends State<HomePage> {
               IconButton(
                 icon: const Icon(Icons.search),
                 tooltip: 'Buscar jornadas o informes',
-                onPressed: () =>
-                    _showInfoSnackBar('Buscador global disponible en Fase 3.'),
+                onPressed: _openSearch,
               ),
               IconButton(
                 icon: const Icon(Icons.settings_outlined),
                 tooltip: 'Ajustes',
-                onPressed: _showSettingsDialog,
+                onPressed: _openSettingsDialog,
               ),
               const SizedBox(width: 8),
             ],

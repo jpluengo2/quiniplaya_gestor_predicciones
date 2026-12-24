@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/jornada_model.dart';
@@ -7,7 +6,7 @@ import '../services/import_parser_service.dart';
 import '../services/local_storage_service.dart';
 
 /// Proveedor global de estado de «La Quiniplaya».
-/// Coordina preferencias persistentes, jornadas locales, máquina de 3 estados,
+/// Coordina preferencias persistentes, jornadas locales, máquina interna de 3 estados,
 /// lectura de informes Markdown / reducciones `.txt` y auditoría local cruzada.
 class QuiniplayaProvider extends ChangeNotifier {
   static const String _darkModePrefKey = 'quiniplaya_dark_mode';
@@ -75,6 +74,17 @@ class QuiniplayaProvider extends ChangeNotifier {
 
   bool get puedeImportarResultados =>
       _selectedJornada?.estado == JornadaEstado.prediccionValidada;
+
+  bool get tienePrediccionDisponible =>
+      _selectedJornada != null &&
+      _prediccionMarkdown != null &&
+      _prediccionMarkdown!.trim().isNotEmpty;
+
+  bool get tieneAuditoriaDisponible =>
+      _selectedJornada != null &&
+      _selectedJornada!.estado == JornadaEstado.jornadaCerrada &&
+      _resultadosMarkdown != null &&
+      _resultadosMarkdown!.trim().isNotEmpty;
 
   String cachedPrediccionText(JornadaModel j) =>
       _prediccionCache[j.idUnico] ?? '';
@@ -210,12 +220,12 @@ class QuiniplayaProvider extends ChangeNotifier {
     return _jornadas.any((j) => j.idUnico == targetId);
   }
 
-  /// Acción 1: Sella el alta de jornada (`jornada_validada`).
+  /// Acción 1: Sella el alta de jornada.
   Future<JornadaModel> confirmarAltaJornada(JornadaModel jornada) async {
     if (existsJornada(jornada.temporada, jornada.numeroJornada)) {
       throw StateError(
         'Ya existe la ${jornada.etiquetaCorta} en el repositorio. '
-        'Si necesitas corregirla tras sellar, utiliza "Borrar jornada".',
+        'Si necesitas corregirla, utiliza "Borrar jornada" en el menú Operaciones.',
       );
     }
     final saved = await _storage.saveAltaJornada(jornada);
@@ -223,7 +233,7 @@ class QuiniplayaProvider extends ChangeNotifier {
     return saved;
   }
 
-  /// Acción 2: Sella el informe técnico `.md` y archivos `.txt` (`prediccion_validada`).
+  /// Acción 2: Sella el informe técnico `.md` y archivos `.txt`.
   Future<JornadaModel> confirmarPrediccionYReducciones({
     required JornadaModel jornada,
     required String prediccionMarkdown,
@@ -231,7 +241,7 @@ class QuiniplayaProvider extends ChangeNotifier {
   }) async {
     if (jornada.estado != JornadaEstado.jornadaValidada) {
       throw StateError(
-        'La ${jornada.etiquetaCorta} ya tiene la predicción sellada o está cerrada. '
+        'La ${jornada.etiquetaCorta} ya dispone del informe de predicción cargado. '
         'No se permiten nuevas subidas sobre esta fase.',
       );
     }
@@ -244,7 +254,7 @@ class QuiniplayaProvider extends ChangeNotifier {
     return updated;
   }
 
-  /// Acción 3: Sella resultados reales, escrutinio e informe post-jornada (`jornada_cerrada`).
+  /// Acción 3: Sella resultados reales, escrutinio e informe de auditoría post-jornada.
   Future<JornadaModel> confirmarCierreResultados({
     required JornadaModel jornada,
     required List<ResultadoPartido> resultados,
@@ -254,7 +264,7 @@ class QuiniplayaProvider extends ChangeNotifier {
   }) async {
     if (jornada.estado != JornadaEstado.prediccionValidada) {
       throw StateError(
-        'Para cerrar la ${jornada.etiquetaCorta} debe estar en estado "Predicción sellada".',
+        'Para cargar resultados y auditoría de la ${jornada.etiquetaCorta} primero debes importar su predicción.',
       );
     }
     final closed = await _storage.saveCierreJornada(
@@ -268,7 +278,7 @@ class QuiniplayaProvider extends ChangeNotifier {
     return closed;
   }
 
-  /// Borra una jornada completa junto con todos sus archivos en las 4 carpetas.
+  /// Borra una jornada completa junto con todos sus archivos en las 5 carpetas.
   Future<int> borrarJornadaCompleta(JornadaModel jornada) async {
     final deletedCount = await _storage.deleteJornadaComplete(jornada);
     await reloadJornadas();
@@ -314,93 +324,5 @@ class QuiniplayaProvider extends ChangeNotifier {
 
   Future<void> openFileInSystem(String filePath) {
     return _storage.openFileInSystem(filePath);
-  }
-
-  /// Carga la Jornada 31 (2026-27) completa desde `test/fixtures/j31_2026_27/`
-  /// recorriendo los 3 estados reales del repositorio para demostración o pruebas.
-  Future<JornadaModel> cargarEjemploJornada31() async {
-    const base = 'test/fixtures/j31_2026_27';
-    final altaRaw = await rootBundle.loadString('$base/J31_2026-27_alta.json');
-    final predMd =
-        await rootBundle.loadString('$base/J31_2026-27_prediccion.md');
-    final txt5S = await rootBundle
-        .loadString('$base/J31_2026-27_reduccion_Standar-5S.txt');
-    final txt6S = await rootBundle
-        .loadString('$base/J31_2026-27_reduccion_Standar-6S.txt');
-    final txtAlt = await rootBundle
-        .loadString('$base/J31_2026-27_reduccion_Alternativa.txt');
-    final cierreRaw =
-        await rootBundle.loadString('$base/J31_2026-27_resultados.json');
-    final cierreMd =
-        await rootBundle.loadString('$base/J31_2026-27_resultados.md');
-
-    final altaParsed = _parser.parseAltaJornadaJson(altaRaw);
-    if (!altaParsed.isValid) {
-      throw StateError(altaParsed.errors.join(' '));
-    }
-
-    // Si ya existe J31 (2026-27), la reemplazamos limpiamente para la demo.
-    if (existsJornada(
-      altaParsed.jornada!.temporada,
-      altaParsed.jornada!.numeroJornada,
-    )) {
-      final existing = _jornadas.firstWhere(
-        (j) => j.idUnico == altaParsed.jornada!.idUnico,
-      );
-      await _storage.deleteJornadaComplete(existing);
-    }
-
-    final jAlta = await _storage.saveAltaJornada(altaParsed.jornada!);
-
-    final red5S = _parser.validateReduccionTxt(
-      fileName: 'J31_2026-27_reduccion_Standar-5S.txt',
-      content: txt5S,
-    );
-    final red6S = _parser.validateReduccionTxt(
-      fileName: 'J31_2026-27_reduccion_Standar-6S.txt',
-      content: txt6S,
-    );
-    final redAlt = _parser.validateReduccionTxt(
-      fileName: 'J31_2026-27_reduccion_Alternativa.txt',
-      content: txtAlt,
-    );
-
-    final jPred = await _storage.savePrediccionYReducciones(
-      jornada: jAlta,
-      prediccionMarkdown: predMd,
-      reducciones: [
-        ReduccionArchivoInput(
-          estrategia: EstrategiasJobs.standar5S,
-          lineas: red5S.lineasValidas,
-        ),
-        ReduccionArchivoInput(
-          estrategia: EstrategiasJobs.standar6S,
-          lineas: red6S.lineasValidas,
-        ),
-        ReduccionArchivoInput(
-          estrategia: EstrategiasJobs.alternativa,
-          lineas: redAlt.lineasValidas,
-        ),
-      ],
-    );
-
-    final cierreParsed = _parser.parseCierreResultadosJson(
-      cierreRaw,
-      jornadaObjetivo: jPred,
-    );
-    if (!cierreParsed.isValid) {
-      throw StateError(cierreParsed.errors.join(' '));
-    }
-
-    final jClosed = await _storage.saveCierreJornada(
-      jornada: jPred,
-      resultados: cierreParsed.resultados,
-      escrutinio: cierreParsed.escrutinio,
-      balance: cierreParsed.balance,
-      resultadosMarkdown: cierreMd,
-    );
-
-    await reloadJornadas(selectIdUnico: jClosed.idUnico);
-    return jClosed;
   }
 }

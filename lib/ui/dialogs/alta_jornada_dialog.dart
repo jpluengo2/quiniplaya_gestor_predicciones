@@ -184,7 +184,7 @@ class _AltaJornadaDialogState extends State<AltaJornadaDialog> {
               children: [
                 const Text('1. Alta de jornada (JSON)'),
                 Text(
-                  'Estado destino: jornada_validada · Repositorio: 01_jornadas/',
+                  'Repositorio destino: 01_jornadas/',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),

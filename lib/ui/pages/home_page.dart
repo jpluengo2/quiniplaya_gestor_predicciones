@@ -1,3 +1,7 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:multi_split_view/multi_split_view.dart';
 import 'package:provider/provider.dart';
@@ -6,6 +10,7 @@ import '../../config/app_theme.dart';
 import '../../models/jornada_model.dart';
 import '../../providers/quiniplaya_provider.dart';
 import '../../services/local_storage_service.dart';
+import '../../services/pdf_export_service.dart';
 import '../delegates/jornada_search_delegate.dart';
 import '../dialogs/alta_jornada_dialog.dart';
 import '../dialogs/chuleta_prompts_dialog.dart';
@@ -41,11 +46,19 @@ enum _FolderAction {
   predicciones,
   resultados,
   reducciones,
+  auditoria,
+}
+
+enum _DownloadAction {
+  pdfBoletoMaestro,
+  pdfPrediccion,
+  pdfAuditoria,
 }
 
 /// Pantalla principal de «La Quiniplaya: Gestor de Predicciones».
 /// Implementa la shell de 4 paneles redimensionables (>= 900 px) con controles
-/// de minimizar, restaurar y maximizar por columna, más modo compacto (< 900 px).
+/// de minimizar, restaurar y maximizar por columna, menús Operaciones / Carpetas / Descargas
+/// y modo compacto (< 900 px).
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
@@ -68,6 +81,7 @@ class _HomePageState extends State<HomePage> {
     QuiniplayaPanelId.postJornada: 0.14,
   };
 
+  final PdfExportService _pdfService = PdfExportService();
   late MultiSplitViewController _splitController;
   final Set<QuiniplayaPanelId> _minimizedPanels = {};
   QuiniplayaPanelId? _maximizedPanel;
@@ -154,10 +168,10 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  void _showSnackBar(String message) {
+  void _showSnackBar(String message, {SnackBarAction? action}) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(SnackBar(content: Text(message), action: action));
   }
 
   Future<void> _openAltaJornadaDialog() async {
@@ -168,7 +182,7 @@ class _HomePageState extends State<HomePage> {
     );
     if (!mounted || saved == null) return;
     _showSnackBar(
-      '${saved.etiquetaCorta} dada de alta (jornada_validada) en 01_jornadas/.',
+      '${saved.etiquetaCorta} registrada correctamente en 01_jornadas/.',
     );
   }
 
@@ -180,7 +194,7 @@ class _HomePageState extends State<HomePage> {
     }
     if (jornada.estado != JornadaEstado.jornadaValidada) {
       _showSnackBar(
-        'La ${jornada.etiquetaCorta} ya tiene la predicción sellada o está cerrada.',
+        'La ${jornada.etiquetaCorta} ya dispone del informe de predicción cargado.',
       );
       return;
     }
@@ -192,7 +206,7 @@ class _HomePageState extends State<HomePage> {
     );
     if (!mounted || updated == null) return;
     _showSnackBar(
-      'Predicción y reducciones de ${updated.etiquetaCorta} selladas (prediccion_validada).',
+      'Informe de predicción y reducciones de ${updated.etiquetaCorta} guardados.',
     );
   }
 
@@ -204,7 +218,7 @@ class _HomePageState extends State<HomePage> {
     }
     if (jornada.estado != JornadaEstado.prediccionValidada) {
       _showSnackBar(
-        'Para importar resultados, la ${jornada.etiquetaCorta} debe estar en estado «Predicción sellada».',
+        'Para cargar resultados, primero importa el informe de predicción de ${jornada.etiquetaCorta}.',
       );
       return;
     }
@@ -215,12 +229,11 @@ class _HomePageState extends State<HomePage> {
       builder: (_) => ImportResultadosDialog(jornada: jornada),
     );
     if (!mounted || closed == null) return;
-    // Si el Panel 4 estaba minimizado durante la pre-jornada, lo restauramos al cerrar.
     if (_minimizedPanels.contains(QuiniplayaPanelId.postJornada)) {
       _restoreSinglePanel(QuiniplayaPanelId.postJornada);
     }
     _showSnackBar(
-      '${closed.etiquetaCorta} cerrada y auditada (jornada_cerrada).',
+      'Resultados y auditoría de ${closed.etiquetaCorta} guardados en 03_resultados/ y 05_auditoria/.',
     );
   }
 
@@ -238,7 +251,7 @@ class _HomePageState extends State<HomePage> {
     );
     if (!mounted || deletedCount == null) return;
     _showSnackBar(
-      '${jornada.etiquetaCorta} eliminada ($deletedCount archivos borrados en las 4 carpetas).',
+      '${jornada.etiquetaCorta} eliminada ($deletedCount archivos borrados en el repositorio).',
     );
   }
 
@@ -254,20 +267,6 @@ class _HomePageState extends State<HomePage> {
       context: context,
       builder: (_) => const SettingsDialog(),
     );
-  }
-
-  Future<void> _cargarEjemploJ31() async {
-    try {
-      final j =
-          await context.read<QuiniplayaProvider>().cargarEjemploJornada31();
-      if (!mounted) return;
-      _showSnackBar(
-        'Jornada de ejemplo ${j.etiquetaCorta} cargada con éxito.',
-      );
-    } catch (e) {
-      if (!mounted) return;
-      _showSnackBar('No se pudo cargar la Jornada 31 de ejemplo: $e');
-    }
   }
 
   Future<void> _openSearch() async {
@@ -303,8 +302,82 @@ class _HomePageState extends State<HomePage> {
       _FolderAction.predicciones => LocalStorageService.dirPredicciones,
       _FolderAction.resultados => LocalStorageService.dirResultados,
       _FolderAction.reducciones => LocalStorageService.dirReducciones,
+      _FolderAction.auditoria => LocalStorageService.dirAuditoria,
     };
     await provider.openFolderInExplorer(subfolder);
+  }
+
+  Future<void> _handleDownloadAction(_DownloadAction action) async {
+    final provider = context.read<QuiniplayaProvider>();
+    final jornada = provider.selectedJornada;
+    if (jornada == null) {
+      _showSnackBar('Selecciona primero una jornada para generar su PDF.');
+      return;
+    }
+
+    try {
+      final Uint8List bytes;
+      final String defaultFileName;
+      final String label;
+
+      switch (action) {
+        case _DownloadAction.pdfBoletoMaestro:
+          bytes = await _pdfService.buildBoletoMaestroPdf(jornada);
+          defaultFileName = '${jornada.filePrefix}_Boleto_Maestro.pdf';
+          label = 'Boleto Maestro';
+        case _DownloadAction.pdfPrediccion:
+          final md = provider.prediccionMarkdown;
+          if (md == null || md.trim().isEmpty) {
+            _showSnackBar('No hay informe de predicción cargado en esta jornada.');
+            return;
+          }
+          bytes = await _pdfService.buildPrediccionPdf(
+            jornada: jornada,
+            markdown: md,
+          );
+          defaultFileName = '${jornada.filePrefix}_Informe_Prediccion.pdf';
+          label = 'Informe de Predicción';
+        case _DownloadAction.pdfAuditoria:
+          final md = provider.resultadosMarkdown;
+          if (!jornada.tieneResultados || md == null || md.trim().isEmpty) {
+            _showSnackBar('No hay informe de auditoría cargado en esta jornada.');
+            return;
+          }
+          bytes = await _pdfService.buildAuditoriaPdf(
+            jornada: jornada,
+            markdown: md,
+            auditoriaCruzada: provider.auditoriaCruzada,
+          );
+          defaultFileName = '${jornada.filePrefix}_Informe_Auditoria.pdf';
+          label = 'Informe de Auditoría';
+      }
+
+      if (!mounted) return;
+      final outputPath = await FilePicker.platform.saveFile(
+        dialogTitle: 'Guardar PDF — $label',
+        fileName: defaultFileName,
+        type: FileType.custom,
+        allowedExtensions: const ['pdf'],
+      );
+      if (outputPath == null || outputPath.trim().isEmpty) return;
+
+      final finalPath = outputPath.toLowerCase().endsWith('.pdf')
+          ? outputPath
+          : '$outputPath.pdf';
+      await File(finalPath).writeAsBytes(bytes, flush: true);
+
+      if (!mounted) return;
+      _showSnackBar(
+        'PDF de $label guardado correctamente.',
+        action: SnackBarAction(
+          label: 'Abrir PDF',
+          onPressed: () => provider.openFileInSystem(finalPath),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _showSnackBar('Error al generar el PDF: $e');
+    }
   }
 
   String _panelTitle(QuiniplayaPanelId id) {
@@ -334,22 +407,29 @@ class _HomePageState extends State<HomePage> {
     };
   }
 
+  Color? _panelBackgroundColor(QuiniplayaPanelId id, bool isDark) {
+    return switch (id) {
+      QuiniplayaPanelId.jornadas =>
+        isDark ? AppTheme.panelJornadasBgDark : AppTheme.panelJornadasBgLight,
+      QuiniplayaPanelId.boleto =>
+        isDark ? AppTheme.panelBoletoBgDark : AppTheme.panelBoletoBgLight,
+      QuiniplayaPanelId.prediccion => isDark
+          ? AppTheme.panelPrediccionBgDark
+          : AppTheme.panelPrediccionBgLight,
+      QuiniplayaPanelId.postJornada => null,
+    };
+  }
+
   Widget _buildPanelCard(
     BuildContext context,
     QuiniplayaPanelId id, {
     bool isCompact = false,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     final child = switch (id) {
-      QuiniplayaPanelId.jornadas => JornadasListPanel(
-          onNuevaJornada: _openAltaJornadaDialog,
-          onBorrarJornada: _openDeleteJornadaDialog,
-          onCargarEjemploJ31: _cargarEjemploJ31,
-          isCompact: isCompact,
-        ),
-      QuiniplayaPanelId.boleto => BoletoPanel(
-          onImportarPrediccion: _openImportPrediccionDialog,
-          onImportarResultados: _openImportResultadosDialog,
-        ),
+      QuiniplayaPanelId.jornadas => JornadasListPanel(isCompact: isCompact),
+      QuiniplayaPanelId.boleto => const BoletoPanel(),
       QuiniplayaPanelId.prediccion => PrediccionPanel(
           onImportarPrediccion: _openImportPrediccionDialog,
         ),
@@ -363,6 +443,7 @@ class _HomePageState extends State<HomePage> {
       title: _panelTitle(id),
       icon: _panelIcon(id),
       borderColor: _panelColor(id),
+      contentBackgroundColor: _panelBackgroundColor(id, isDark),
       isMaximized: _maximizedPanel == id,
       onMinimize: isCompact ? null : () => _minimizePanel(id),
       onRestore: isCompact ? null : _restoreDefaultLayout,
@@ -445,10 +526,17 @@ class _HomePageState extends State<HomePage> {
     final puedeRes = context.select<QuiniplayaProvider, bool>(
       (p) => p.puedeImportarResultados,
     );
+    final tienePred = context.select<QuiniplayaProvider, bool>(
+      (p) => p.tienePrediccionDisponible,
+    );
+    final tieneAud = context.select<QuiniplayaProvider, bool>(
+      (p) => p.tieneAuditoriaDisponible,
+    );
 
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
+    // Único lugar visible del estado operativo (barra superior del título)
     final subtitleText = selected != null
         ? '· Jornada ${selected.numeroJornada.toString().padLeft(2, '0')} (${selected.temporada}) — ${selected.estado.label}'
         : '· Gestor de Predicciones ($temporada)';
@@ -487,7 +575,7 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
             actions: [
-              // --- MENÚ OPERATIVO PRINCIPAL ---
+              // --- MENÚ OPERACIONES ---
               PopupMenuButton<_MenuAction>(
                 tooltip: 'Operaciones de jornada',
                 onSelected: _handleMenuAction,
@@ -563,7 +651,7 @@ class _HomePageState extends State<HomePage> {
                 ],
               ),
 
-              // --- SUBMENÚ CARPETAS DEL REPOSITORIO ---
+              // --- MENÚ CARPETAS (5 SUBCARPETAS) ---
               PopupMenuButton<_FolderAction>(
                 tooltip: 'Abrir carpetas en Explorador de Windows',
                 onSelected: _handleFolderAction,
@@ -630,6 +718,71 @@ class _HomePageState extends State<HomePage> {
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.folder_outlined),
                       title: Text('04_reducciones/'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: _FolderAction.auditoria,
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.folder_outlined),
+                      title: Text('05_auditoria/'),
+                    ),
+                  ),
+                ],
+              ),
+
+              // --- NUEVO MENÚ DESCARGAS (PDF) ---
+              PopupMenuButton<_DownloadAction>(
+                tooltip: 'Descargar informes en formato PDF',
+                onSelected: _handleDownloadAction,
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.picture_as_pdf_outlined, size: 19),
+                      SizedBox(width: 5),
+                      Text(
+                        'Descargas',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Icon(Icons.arrow_drop_down, size: 18),
+                    ],
+                  ),
+                ),
+                itemBuilder: (context) => [
+                  PopupMenuItem(
+                    value: _DownloadAction.pdfBoletoMaestro,
+                    enabled: selected != null,
+                    child: const ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.grid_on_rounded),
+                      title: Text('Descargar PDF del Boleto Maestro'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: _DownloadAction.pdfPrediccion,
+                    enabled: tienePred,
+                    child: const ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.analytics_outlined),
+                      title: Text('Descargar PDF del Informe de Predicción'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: _DownloadAction.pdfAuditoria,
+                    enabled: tieneAud,
+                    child: const ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.fact_check_outlined),
+                      title: Text('Descargar PDF del Informe de Auditoría'),
                     ),
                   ),
                 ],

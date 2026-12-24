@@ -67,9 +67,9 @@ void main() {
   }
 
   testWidgets(
-      'Flujo E2E UI: Acción 1 (Alta editable) -> Acción 2 (1 a 1 MD+TXT) -> Acción 3 (Cierre) -> Buscador -> Borrado',
+      'Flujo E2E UI v1.1.0: Operaciones -> Alta -> Predicción en bloque -> Cierre -> Buscador -> Borrado desde Operaciones',
       (tester) async {
-    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.physicalSize = const Size(1500, 920);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -83,13 +83,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // --- ACCIÓN 1: Alta de jornada vía portapapeles ---
+    // --- ACCIÓN 1: Alta de jornada desde Operaciones ---
     clipboardText =
         File('$fixtureDir/J31_2026-27_alta.json').readAsStringSync();
-    await tester.tap(find.text('Alta de jornada'));
+    await tester.tap(find.text('Operaciones'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1. Alta de jornada (JSON)'));
     await tester.pumpAndSettle();
 
-    expect(find.text('1. Alta de jornada (JSON)'), findsOneWidget);
     await tester.tap(find.text('Pegar desde portapapeles'));
     await tester.pumpAndSettle();
     expect(find.text('SEVILLA'), findsOneWidget);
@@ -104,9 +105,8 @@ void main() {
     );
 
     expect(provider.jornadas.length, 1);
-    expect(provider.selectedJornada!.estado, JornadaEstado.jornadaValidada);
 
-    // --- ACCIÓN 2: Predicción + 1 .txt paso a paso (1 a 1) ---
+    // --- ACCIÓN 2: Predicción + .txt en bloque simultáneo (todos a la vez) ---
     final predMd =
         File('$fixtureDir/J31_2026-27_prediccion.md').readAsStringSync();
     final txt5S = File('$fixtureDir/J31_2026-27_reduccion_Standar-5S.txt')
@@ -126,21 +126,9 @@ $txt5S
     await tester.tap(find.text('Pegar desde portapapeles'));
     await tester.pumpAndSettle();
 
-    // Paso 1: conformidad del informe Markdown
-    expect(find.text('Dar conformidad y pasar al siguiente'), findsOneWidget);
-    await tester.tap(find.text('Dar conformidad y pasar al siguiente'));
-    await tester.pumpAndSettle();
-
-    // Paso 2: conformidad del archivo .txt (144 líneas)
-    expect(
-      find.text('Líneas de reducción detectadas: 144'),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Dar conformidad a este archivo'));
-    await tester.pumpAndSettle();
-
-    // Confirmar y sellar predicción
-    await tester.tap(find.text('Confirmar y sellar predicción'));
+    // Validación simultánea sin paso-a-paso 1 a 1
+    expect(find.text('Reducciones .txt (1)'), findsOneWidget);
+    await tester.tap(find.text('Confirmar y guardar predicción'));
     await waitUntil(
       tester,
       () =>
@@ -190,8 +178,10 @@ $cierreMd
     await tester.tap(find.text('Jornada 31 (2026-27)'));
     await waitUntil(tester, () => !provider.isDetailLoading);
 
-    // --- BORRADO COMPLETO DESDE UI ---
-    await tester.tap(find.byTooltip('Borrar jornada'));
+    // --- BORRADO COMPLETO DESDE MENÚ OPERACIONES ---
+    await tester.tap(find.text('Operaciones'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Borrar jornada seleccionada'));
     await tester.pump();
     await waitUntil(
       tester,

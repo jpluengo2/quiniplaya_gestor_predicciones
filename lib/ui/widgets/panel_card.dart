@@ -13,6 +13,7 @@ class PanelCard extends StatefulWidget {
   final VoidCallback? onRestore;
   final VoidCallback? onToggleMaximize;
   final List<Widget> extraHeaderActions;
+  final Color? contentBackgroundColor;
 
   const PanelCard({
     super.key,
@@ -25,6 +26,7 @@ class PanelCard extends StatefulWidget {
     this.onRestore,
     this.onToggleMaximize,
     this.extraHeaderActions = const [],
+    this.contentBackgroundColor,
   });
 
   @override
@@ -65,10 +67,11 @@ class _PanelCardState extends State<PanelCard> {
       widget.borderColor.withValues(alpha: 0.42),
       theme.colorScheme.surface,
     );
-    final contentBgColor = Color.alphaBlend(
-      widget.borderColor.withValues(alpha: 0.03),
-      theme.colorScheme.surface,
-    );
+    final contentBgColor = widget.contentBackgroundColor ??
+        Color.alphaBlend(
+          widget.borderColor.withValues(alpha: 0.03),
+          theme.colorScheme.surface,
+        );
 
     return Stack(
       clipBehavior: Clip.none,

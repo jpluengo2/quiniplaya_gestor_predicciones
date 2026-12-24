@@ -8,7 +8,7 @@ import '../../providers/quiniplaya_provider.dart';
 import '../../services/local_storage_service.dart';
 import '../widgets/markdown_report_viewer.dart';
 
-/// Panel 3: Informe técnico de Predicción e Inferencia (Markdown GFM)
+/// Panel 3: Informe técnico de Predicción e Inferencia (Markdown GFM sobre fondo blanco)
 /// más bandeja de acceso a los archivos auxiliares `.txt` de reducción.
 class PrediccionPanel extends StatelessWidget {
   final VoidCallback onImportarPrediccion;
@@ -64,9 +64,7 @@ class PrediccionPanel extends StatelessWidget {
       return const Center(child: CircularProgressIndicator());
     }
 
-    if (jornada.estado == JornadaEstado.jornadaValidada ||
-        markdown == null ||
-        markdown.trim().isEmpty) {
+    if (markdown == null || markdown.trim().isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -80,7 +78,7 @@ class PrediccionPanel extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                'Predicción pendiente de carga',
+                'Informe de predicción pendiente',
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
@@ -88,7 +86,7 @@ class PrediccionPanel extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                'Carga el informe técnico en Markdown y los archivos auxiliares .txt de reducción para pasar a «Predicción sellada».',
+                'Carga el informe técnico en Markdown junto con los archivos auxiliares .txt de reducción.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -121,7 +119,7 @@ class PrediccionPanel extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           color:
-              theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
+              theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -307,7 +305,9 @@ class _ReduccionViewerDialogState extends State<_ReduccionViewerDialog> {
             );
             if (!context.mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Columnas copiadas al portapapeles.')),
+              const SnackBar(
+                content: Text('Columnas copiadas al portapapeles.'),
+              ),
             );
           },
           icon: const Icon(Icons.copy, size: 17),

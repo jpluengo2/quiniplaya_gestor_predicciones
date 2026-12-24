@@ -1,0 +1,44 @@
+name: quiniplaya_visor_web
+description: "La Quiniplaya: Visualizador Web de la Quiniela en Curso para los socios de la peña."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # --- UI Y MARKDOWN ---
+  cupertino_icons: ^1.0.8
+  flutter_markdown: ^0.7.1
+  markdown: ^7.3.0
+  multi_split_view: ^3.6.1
+
+  # --- ESTADO, RED Y PREFERENCIAS ---
+  provider: ^6.1.1
+  shared_preferences: ^2.2.2
+  http: ^1.3.0
+
+  # --- EXPORTACIÓN PDF, DESCARGA WEB Y LOCALIZACIÓN ---
+  pdf: ^3.12.0
+  intl: 0.20.2
+  web: ^1.1.0
+
+dependency_overrides:
+  image: 4.5.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/fonts/Roboto-Regular.ttf
+    - assets/fonts/Roboto-Bold.ttf
+    - assets/fonts/Roboto-Italic.ttf

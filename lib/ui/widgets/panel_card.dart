@@ -76,10 +76,12 @@ class _PanelCardState extends State<PanelCard> {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        // --- CONTENEDOR DE CONTENIDO ---
-        Padding(
-          padding: const EdgeInsets.only(top: 20.0),
+        // --- CONTENEDOR DE CONTENIDO (SIEMPRE OCUPA 100% ANCHO Y ALTO) ---
+        Positioned.fill(
+          top: 20.0,
           child: Container(
+            width: double.infinity,
+            height: double.infinity,
             decoration: BoxDecoration(
               border: Border.all(color: widget.borderColor, width: 1.5),
               borderRadius: BorderRadius.circular(12),
@@ -94,6 +96,8 @@ class _PanelCardState extends State<PanelCard> {
                 bottom: 4,
               ),
               child: Container(
+                width: double.infinity,
+                height: double.infinity,
                 decoration: BoxDecoration(
                   color: contentBgColor,
                   borderRadius: BorderRadius.circular(8),

@@ -1,9 +1,9 @@
-; Script de instalador Inno Setup 6 para La Quiniplaya: Gestor de Predicciones v1.1.0
+; Script de instalador Inno Setup 6 para La Quiniplaya: Gestor de Predicciones v1.1.1
 ; Compilar con:
 ;   ISCC.exe windows\installer\la_quiniplaya.iss
 
 #define MyAppName "La Quiniplaya — Gestor de Predicciones"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.1.1"
 #define MyAppPublisher "La Quiniplaya"
 #define MyAppExeName "La_Quiniplaya_Gestor_de_Predicciones.exe"
 #define MyReleaseDir "..\..\build\windows\x64\runner\Release"

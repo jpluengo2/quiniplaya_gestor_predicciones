@@ -430,12 +430,8 @@ class _HomePageState extends State<HomePage> {
     final child = switch (id) {
       QuiniplayaPanelId.jornadas => JornadasListPanel(isCompact: isCompact),
       QuiniplayaPanelId.boleto => const BoletoPanel(),
-      QuiniplayaPanelId.prediccion => PrediccionPanel(
-          onImportarPrediccion: _openImportPrediccionDialog,
-        ),
-      QuiniplayaPanelId.postJornada => PostJornadaPanel(
-          onImportarResultados: _openImportResultadosDialog,
-        ),
+      QuiniplayaPanelId.prediccion => const PrediccionPanel(),
+      QuiniplayaPanelId.postJornada => const PostJornadaPanel(),
     };
 
     return PanelCard(

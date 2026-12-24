@@ -93,22 +93,25 @@ class _BoletoPanelState extends State<BoletoPanel> {
       jornada.temporada,
     ].join(' · ');
 
-    return Scrollbar(
-      controller: _verticalController,
-      thumbVisibility: true,
-      child: SingleChildScrollView(
+    return SizedBox.expand(
+      child: Scrollbar(
         controller: _verticalController,
-        padding: const EdgeInsets.all(12),
-        child: Scrollbar(
-          controller: _horizontalController,
-          thumbVisibility: true,
-          notificationPredicate: (n) => n.depth == 0,
-          child: SingleChildScrollView(
-            controller: _horizontalController,
-            scrollDirection: Axis.horizontal,
-            child: SizedBox(
-              width: gridWidth,
-              child: Column(
+        thumbVisibility: true,
+        child: SingleChildScrollView(
+          controller: _verticalController,
+          padding: const EdgeInsets.all(12),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Scrollbar(
+              controller: _horizontalController,
+              thumbVisibility: true,
+              notificationPredicate: (n) => n.depth == 0,
+              child: SingleChildScrollView(
+                controller: _horizontalController,
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: gridWidth,
+                  child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // --- ETIQUETA ÚNICA SIN REFERENCIA A ESTADO NI PALABRA TEMPORADA ---
@@ -240,6 +243,8 @@ class _BoletoPanelState extends State<BoletoPanel> {
           ),
         ),
       ),
+    ),
+    ),
     );
   }
 }

@@ -178,7 +178,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.info_outline),
                 title: Text('La Quiniplaya: Gestor de Predicciones'),
-                subtitle: Text('Windows Desktop (x64) · Versión 1.1.0'),
+                subtitle: Text('Windows Desktop (x64) · Versión 1.1.1'),
               ),
             ],
           ),

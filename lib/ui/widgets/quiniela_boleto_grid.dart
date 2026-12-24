@@ -23,14 +23,14 @@ class QuinielaBoletoGrid extends StatelessWidget {
     this.marcadoresPorOrden,
   });
 
-  static const double _wNum = 28;
-  static const double _wMatch = 186;
-  static const double _wHorario = 50;
-  static const double _wMarcador = 58;
-  static const double _wSignoBlock = 84;
-  static const double _wLae = 104;
-  static const double _wRealPct = 122;
-  static const double _gap = 8;
+  static const double _wNum = 26;
+  static const double _wMatch = 172;
+  static const double _wHorario = 46;
+  static const double _wMarcador = 54;
+  static const double _wSignoBlock = 64;
+  static const double _wLae = 92;
+  static const double _wRealPct = 108;
+  static const double _gap = 6;
 
   /// Calcula el ancho exacto del cuadro del boleto para igualarlo con el escrutinio.
   double get totalWidth {
@@ -620,7 +620,8 @@ class _Signos1X2Boxes extends StatelessWidget {
           weight = FontWeight.bold;
         }
       } else {
-        bg = isDark ? const Color(0xFF2563EB) : const Color(0xFF1D4ED8);
+        // Fase 1 (sin resultados): fondo rojo boleto para pronósticos jugados
+        bg = isDark ? const Color(0xFFB91C1C) : const Color(0xFFDC2626);
         fg = Colors.white;
         weight = FontWeight.bold;
       }
@@ -730,9 +731,10 @@ class _Pleno15Boxes extends StatelessWidget {
                               : const Color(0xFFDC2626));
                       fg = Colors.white;
                     } else {
+                      // Fase 1 (sin resultados): fondo rojo boleto para P15 jugado
                       bg = isDark
-                          ? const Color(0xFF2563EB)
-                          : const Color(0xFF1D4ED8);
+                          ? const Color(0xFFB91C1C)
+                          : const Color(0xFFDC2626);
                       fg = Colors.white;
                     }
                   }

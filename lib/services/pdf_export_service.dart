@@ -589,7 +589,7 @@ class PdfExportService {
   ) {
     if (!pron.contains(sign)) return null;
     if (isRealCol) return _navy;
-    if (!hasEval) return PdfColor.fromHex('#1D4ED8');
+    if (!hasEval) return _redFill;
     if (hit && sign == real) return _greenFill;
     if (hit) return _greenSoft;
     return _redFill;
@@ -642,7 +642,7 @@ class PdfExportService {
                             ? _navy
                             : (hasEval
                                 ? (hit ? _greenFill : _redFill)
-                                : PdfColor.fromHex('#1D4ED8')))
+                                : _redFill))
                         : null,
                     border: i > 0
                         ? pw.Border(

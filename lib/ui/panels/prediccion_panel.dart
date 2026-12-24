@@ -11,12 +11,7 @@ import '../widgets/markdown_report_viewer.dart';
 /// Panel 3: Informe técnico de Predicción e Inferencia (Markdown GFM sobre fondo blanco)
 /// más bandeja de acceso a los archivos auxiliares `.txt` de reducción.
 class PrediccionPanel extends StatelessWidget {
-  final VoidCallback onImportarPrediccion;
-
-  const PrediccionPanel({
-    super.key,
-    required this.onImportarPrediccion,
-  });
+  const PrediccionPanel({super.key});
 
   void _showReduccionViewer(
     BuildContext context,
@@ -86,20 +81,12 @@ class PrediccionPanel extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                'Carga el informe técnico en Markdown junto con los archivos auxiliares .txt de reducción.',
+                'Carga el informe técnico en Markdown junto con los archivos auxiliares .txt desde el menú superior «Operaciones».',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
                 textAlign: TextAlign.center,
               ),
-              if (jornada.estado == JornadaEstado.jornadaValidada) ...[
-                const SizedBox(height: 14),
-                FilledButton.icon(
-                  onPressed: onImportarPrediccion,
-                  icon: const Icon(Icons.upload_file_outlined),
-                  label: const Text('2. Importar predicción y reducciones'),
-                ),
-              ],
             ],
           ),
         ),

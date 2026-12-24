@@ -23,22 +23,29 @@ void main() {
     }
   });
 
-  QuiniplayaProvider buildTestProvider() {
-    return QuiniplayaProvider(
+  Future<QuiniplayaProvider> createInitializedProvider(
+    WidgetTester tester,
+  ) async {
+    final provider = QuiniplayaProvider(
       storageService: LocalStorageService(rootPath: tempDir.path),
+      autoInitialize: false,
     );
+    await tester.runAsync(provider.initialize);
+    return provider;
   }
 
-  testWidgets('Fase 1: renderiza 4 paneles, zoom lógico y controles de columna',
+  testWidgets('Fase 1/3: renderiza 4 paneles, zoom lógico y controles de columna',
       (tester) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    final provider = await createInitializedProvider(tester);
+
     await tester.pumpWidget(
-      ChangeNotifierProvider(
-        create: (_) => buildTestProvider(),
+      ChangeNotifierProvider.value(
+        value: provider,
         child: const QuiniplayaApp(),
       ),
     );
@@ -102,16 +109,18 @@ void main() {
     expect(find.text('POST-JORNADA'), findsOneWidget);
   });
 
-  testWidgets('Fase 1: cambio a modo oscuro persiste en SharedPreferences',
+  testWidgets('Fase 1/3: cambio a modo oscuro persiste en SharedPreferences',
       (tester) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    final provider = await createInitializedProvider(tester);
+
     await tester.pumpWidget(
-      ChangeNotifierProvider(
-        create: (_) => buildTestProvider(),
+      ChangeNotifierProvider.value(
+        value: provider,
         child: const QuiniplayaApp(),
       ),
     );
@@ -125,5 +134,51 @@ void main() {
 
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('quiniplaya_dark_mode'), isTrue);
+  });
+
+  testWidgets('Fase 3: carga completa de Jornada 31 en los 4 paneles y Chuleta de Prompts',
+      (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final provider = await createInitializedProvider(tester);
+    await tester.runAsync(provider.cargarEjemploJornada31);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: provider,
+        child: const QuiniplayaApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Panel 1: Jornada 31 listada y cerrada
+    expect(find.text('Jornada 31'), findsOneWidget);
+    expect(find.text('Cerrada · Auditada'), findsOneWidget);
+
+    // Panel 2: Boleto Maestro con partidos y escrutinio oficial
+    expect(find.text('SEVILLA - RACING S.'), findsOneWidget);
+    expect(find.text('ATH.CLUB - BETIS'), findsOneWidget);
+    expect(find.text('Escrutinio Oficial SELAE'), findsOneWidget);
+
+    // Panel 3: Reducciones adjuntas
+    expect(find.text('Reducciones adjuntas (3)'), findsOneWidget);
+
+    // Panel 4: Auditoría cruzada local coincidente
+    expect(
+      find.text('Auditoría cruzada local (.txt vs. resultados)'),
+      findsOneWidget,
+    );
+
+    // Abrir menú Operaciones -> Chuleta de Prompts
+    await tester.tap(find.text('Operaciones'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chuleta de Prompts (JOBS)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chuleta de Prompts (Cuaderno JOBS)'), findsOneWidget);
+    expect(find.text('Prompt 1 — Fase 1 (Pre-Jornada)'), findsOneWidget);
+    expect(find.text('Prompt 2 — Fase 2 (Post-Jornada)'), findsOneWidget);
   });
 }

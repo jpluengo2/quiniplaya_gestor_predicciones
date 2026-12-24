@@ -1,6 +1,8 @@
 # Reglas Permanentes de Arquitectura — «La Quiniplaya: Gestor de Predicciones»
 
-1. **Plataforma única:** Desarrollar exclusivamente para **Windows Desktop (x64)**. No añadir dependencias de Firebase, Web ni plugins móviles innecesarios.
+1. **Separación de plataformas:**
+   - **Raíz del repositorio (`lib/`, `windows/`):** Gestor principal exclusivamente para **Windows Desktop (x64)**. No añadir dependencias de Firebase, Web ni plugins móviles innecesarios en el `pubspec.yaml` raíz.
+   - **Subproyecto `visor_web/`:** Subproducto independiente **Flutter Web** (*Visualizador Web de la Quiniela en Curso*) compilado para `https://jpluengo.com/visor_quiniela/index.html` con repositorio único (`/visor_quiniela/repositorio/`), `api_repositorio.php`, 3 paneles y sin lógica de archivos `.txt` de reducciones.
 2. **Identidad del binario:** El ejecutable compilado debe llamarse exactamente `La_Quiniplaya_Gestor_de_Predicciones.exe` en `windows/CMakeLists.txt`, `windows/runner/main.cpp` y `windows/runner/Runner.rc`.
 3. **Calidad de código:**
    - Mantener `flutter analyze` en **0 issues**.

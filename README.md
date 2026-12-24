@@ -6,7 +6,18 @@ Aplicación de escritorio **Windows Desktop (x64)** desarrollada en **Flutter** 
 - **Versión:** `1.1.1+3`
 - **SDK:** Flutter `3.41.4` / Dart `3.11.1`
 - **Repositorio GitHub:** `https://github.com/jpluengo2/quiniplaya_gestor_predicciones`
-- **Documentación técnica completa:** [docs/ARQUITECTURA_Y_PROYECTO.md](docs/ARQUITECTURA_Y_PROYECTO.md) y [docs/GUIA_OPERATIVA_Y_PROTOCOLO.md](docs/GUIA_OPERATIVA_Y_PROTOCOLO.md)
+- **Documentación técnica completa:** [docs/ARQUITECTURA_Y_PROYECTO.md](docs/ARQUITECTURA_Y_PROYECTO.md), [docs/GUIA_OPERATIVA_Y_PROTOCOLO.md](docs/GUIA_OPERATIVA_Y_PROTOCOLO.md) y [docs/VISOR_WEB_ARQUITECTURA_Y_DESPLIEGUE.md](docs/VISOR_WEB_ARQUITECTURA_Y_DESPLIEGUE.md)
+
+---
+
+## Subproducto — Visualizador Web de la Quiniela en Curso (`visor_web/`)
+
+Aplicación **Flutter Web** independiente ubicada en `visor_web/` para publicar la jornada en curso dirigida a los socios de la peña en `https://jpluengo.com/visor_quiniela/index.html`:
+
+- **Visor de solo lectura en 3 paneles** (`Boleto Maestro`, `Predicción` sin reducciones `.txt` y `Post-Jornada` sin auditoría cruzada `.txt`), menú único **Descargas (PDF)** con fuente Unicode Roboto, botón **Actualizar repositorio** y **Ajustes** (Modo oscuro + Información).
+- **Repositorio único en hosting** (`/visor_quiniela/repositorio/`) escaneado automáticamente mediante `api_repositorio.php` siguiendo el protocolo estricto de 3 fases (Alta JSON obligatoria → Predicción → Resultados + Auditoría).
+- **Compilación y prueba local:** `visor_web\scripts\build_web_release.ps1` y `visor_web\scripts\preview_local_php.ps1`.
+- **Documentación completa:** [docs/VISOR_WEB_ARQUITECTURA_Y_DESPLIEGUE.md](docs/VISOR_WEB_ARQUITECTURA_Y_DESPLIEGUE.md).
 
 ---
 

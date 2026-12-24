@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.example" "\0"
-            VALUE "FileDescription", "quiniplaya_gestor_predicciones" "\0"
+            VALUE "CompanyName", "La Quiniplaya" "\0"
+            VALUE "FileDescription", "La Quiniplaya: Gestor de Predicciones" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "quiniplaya_gestor_predicciones" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.example. All rights reserved." "\0"
-            VALUE "OriginalFilename", "quiniplaya_gestor_predicciones.exe" "\0"
-            VALUE "ProductName", "quiniplaya_gestor_predicciones" "\0"
+            VALUE "InternalName", "La_Quiniplaya_Gestor_de_Predicciones" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 La Quiniplaya. All rights reserved." "\0"
+            VALUE "OriginalFilename", "La_Quiniplaya_Gestor_de_Predicciones.exe" "\0"
+            VALUE "ProductName", "La Quiniplaya: Gestor de Predicciones" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

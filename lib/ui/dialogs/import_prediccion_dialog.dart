@@ -24,8 +24,10 @@ class _TxtDraftItem {
   });
 }
 
-/// Acción 2: Carga simultánea (en bloque, al estilo de Post-Jornada) del informe
-/// técnico de predicción (`.md`) y los archivos auxiliares `.txt` de reducción (0..N).
+/// Acción 2: Carga simultánea del informe técnico de predicción (`.md`)
+/// y los archivos auxiliares `.txt` de reducción (0..N).
+/// En la pestaña de reducciones se muestran únicamente las cabeceras clicables de cada
+/// fichero y, al pulsar una cabecera, se visualiza el contenido completo del archivo.
 class ImportPrediccionDialog extends StatefulWidget {
   final JornadaModel jornada;
 
@@ -38,11 +40,12 @@ class ImportPrediccionDialog extends StatefulWidget {
 class _ImportPrediccionDialogState extends State<ImportPrediccionDialog>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
-  final ScrollController _txtListScrollCtrl = ScrollController();
+  final ScrollController _txtContentScrollCtrl = ScrollController();
 
   String? _mdFileName;
   String? _markdownContent;
   List<_TxtDraftItem> _txtItems = [];
+  int? _selectedTxtIndex;
   String? _globalError;
   bool _isSaving = false;
 
@@ -55,7 +58,7 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog>
   @override
   void dispose() {
     _tabController.dispose();
-    _txtListScrollCtrl.dispose();
+    _txtContentScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -91,7 +94,6 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog>
           fileName: name,
           content: content,
         );
-        // Reemplaza si ya existía un archivo con el mismo nombre
         nextTxts.removeWhere((t) => t.fileName == name);
         nextTxts.add(
           _TxtDraftItem(
@@ -117,6 +119,14 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog>
       _markdownContent = nextMd;
       _mdFileName = nextMdName;
       _txtItems = nextTxts;
+      if (_txtItems.isNotEmpty) {
+        _selectedTxtIndex = (_selectedTxtIndex ?? 0).clamp(
+          0,
+          _txtItems.length - 1,
+        );
+      } else {
+        _selectedTxtIndex = null;
+      }
       _globalError = null;
     });
   }
@@ -153,6 +163,7 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog>
       _markdownContent = mdContent;
       _mdFileName = 'Portapapeles (Markdown)';
       _txtItems = nextTxts;
+      _selectedTxtIndex = nextTxts.isNotEmpty ? 0 : null;
       _globalError = null;
     });
   }
@@ -280,9 +291,7 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog>
                           ? Colors.red
                           : Colors.green,
                     ),
-                    label: Text(
-                      '${_txtItems.length} archivo(s) .txt',
-                    ),
+                    label: Text('${_txtItems.length} archivo(s) .txt'),
                     visualDensity: VisualDensity.compact,
                   ),
               ],
@@ -354,7 +363,7 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog>
                           ),
                           child: MarkdownReportViewer(data: _markdownContent!),
                         ),
-                  _buildTxtBatchPreview(context, isDark),
+                  _buildTxtHeadersAndViewer(context, isDark),
                 ],
               ),
             ),
@@ -381,7 +390,9 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog>
     );
   }
 
-  Widget _buildTxtBatchPreview(BuildContext context, bool isDark) {
+  /// Pestaña de reducciones: muestra únicamente las cabeceras clicables de cada fichero
+  /// y, al pulsar cualquiera, despliega debajo el contenido completo del archivo para inspección.
+  Widget _buildTxtHeadersAndViewer(BuildContext context, bool isDark) {
     final theme = Theme.of(context);
     if (_txtItems.isEmpty) {
       return Center(
@@ -398,136 +409,252 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog>
       );
     }
 
-    return Scrollbar(
-      controller: _txtListScrollCtrl,
-      thumbVisibility: true,
-      child: ListView.separated(
-        controller: _txtListScrollCtrl,
-        padding: const EdgeInsets.all(6),
-        itemCount: _txtItems.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 8),
-        itemBuilder: (context, index) {
-          final item = _txtItems[index];
-          final res = item.parsed;
-          final targetName =
-              '04_reducciones/${widget.jornada.filePrefix}_reduccion_${item.estrategia}.txt';
+    final activeIdx = (_selectedTxtIndex ?? 0).clamp(0, _txtItems.length - 1);
+    final selectedItem = _txtItems[activeIdx];
+    final selectedParsed = selectedItem.parsed;
 
-          return Container(
-            padding: const EdgeInsets.all(10),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // --- CABECERAS CLICABLES DE CADA FICHERO (SIN FILAS DE MUESTRA) ---
+        for (var i = 0; i < _txtItems.length; i++)
+          _buildTxtHeaderTile(
+            context,
+            item: _txtItems[i],
+            index: i,
+            isSelected: i == activeIdx,
+            isDark: isDark,
+          ),
+
+        const SizedBox(height: 8),
+
+        // --- VISOR DEL CONTENIDO COMPLETO DEL FICHERO SELECCIONADO ---
+        Expanded(
+          child: Container(
+            width: double.infinity,
             decoration: BoxDecoration(
-              color: theme.colorScheme.surface,
+              color: isDark ? const Color(0xFF181A1B) : Colors.white,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: res.isValid
-                    ? theme.colorScheme.outlineVariant
-                    : Colors.red.withValues(alpha: 0.7),
-              ),
+              border: Border.all(color: theme.colorScheme.outlineVariant),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Icon(
-                      res.isValid
-                          ? (res.estaVacio
-                              ? Icons.warning_amber_rounded
-                              : Icons.check_circle)
-                          : Icons.error_outline,
-                      size: 18,
-                      color: res.isValid
-                          ? (res.estaVacio ? Colors.amber.shade700 : Colors.green)
-                          : Colors.red,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest
+                        .withValues(alpha: 0.6),
+                    borderRadius:
+                        const BorderRadius.vertical(top: Radius.circular(8)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.visibility_outlined, size: 16),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Contenido completo: ${selectedItem.fileName} '
+                          '(${selectedParsed.numeroLineas} línea(s) → '
+                          '04_reducciones/${widget.jornada.filePrefix}_reduccion_${selectedItem.estrategia}.txt)',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (selectedParsed.errors.isNotEmpty)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    color: Colors.red.withValues(alpha: isDark ? 0.2 : 0.10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final err in selectedParsed.errors.take(6))
                           Text(
-                            item.fileName,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
+                            '• $err',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark
+                                  ? Colors.red.shade200
+                                  : Colors.red.shade900,
                             ),
                           ),
+                        if (selectedParsed.errors.length > 6)
                           Text(
-                            'Destino: $targetName · ${res.numeroLineas} línea(s) de 14 signos',
-                            style: theme.textTheme.bodySmall?.copyWith(
+                            '... y ${selectedParsed.errors.length - 6} errores más.',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                      ],
+                    ),
+                  ),
+                if (selectedParsed.warnings.isNotEmpty)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    color: Colors.amber.withValues(alpha: isDark ? 0.2 : 0.14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final w in selectedParsed.warnings)
+                          Text(
+                            'Aviso: $w',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark
+                                  ? Colors.amber.shade200
+                                  : Colors.amber.shade900,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                Expanded(
+                  child: selectedParsed.estaVacio
+                      ? Center(
+                          child: Text(
+                            'El archivo está vacío (0 líneas). Puedes confirmarlo así si es intencionado.',
+                            style: theme.textTheme.bodyMedium?.copyWith(
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                    const Text('Estrategia: ', style: TextStyle(fontSize: 12)),
-                    DropdownButton<String>(
-                      value: EstrategiasJobs.todas.contains(item.estrategia)
-                          ? item.estrategia
-                          : EstrategiasJobs.standar5S,
-                      isDense: true,
-                      items: [
-                        for (final est in EstrategiasJobs.todas)
-                          DropdownMenuItem(value: est, child: Text(est)),
-                      ],
-                      onChanged: (val) {
-                        if (val == null) return;
-                        setState(() => item.estrategia = val);
-                      },
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close, size: 18),
-                      tooltip: 'Quitar archivo',
-                      onPressed: () {
-                        setState(() => _txtItems.removeAt(index));
-                      },
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ],
+                        )
+                      : Scrollbar(
+                          controller: _txtContentScrollCtrl,
+                          thumbVisibility: true,
+                          child: ListView.builder(
+                            controller: _txtContentScrollCtrl,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            itemCount: selectedParsed.lineasValidas.length,
+                            itemBuilder: (context, lineIdx) {
+                              final col = selectedParsed.lineasValidas[lineIdx];
+                              return Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 1.5),
+                                child: SelectableText(
+                                  '#${(lineIdx + 1).toString().padLeft(3, '0')}   ${col.split('').join(' ')}',
+                                  style: const TextStyle(
+                                    fontFamily: 'Consolas',
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
                 ),
-                if (res.warnings.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  for (final w in res.warnings)
-                    Text(
-                      'Aviso: $w',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark
-                            ? Colors.amber.shade200
-                            : Colors.amber.shade900,
-                      ),
-                    ),
-                ],
-                if (res.errors.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  for (final err in res.errors.take(4))
-                    Text(
-                      '• $err',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? Colors.red.shade200 : Colors.red.shade800,
-                      ),
-                    ),
-                  if (res.errors.length > 4)
-                    Text(
-                      '... y ${res.errors.length - 4} errores más.',
-                      style: const TextStyle(fontSize: 11.5),
-                    ),
-                ] else if (res.lineasValidas.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    'Muestra: ${res.lineasValidas.take(3).join('  |  ')}'
-                    '${res.lineasValidas.length > 3 ? '  ...' : ''}',
-                    style: const TextStyle(
-                      fontFamily: 'Consolas',
-                      fontSize: 12,
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTxtHeaderTile(
+    BuildContext context, {
+    required _TxtDraftItem item,
+    required int index,
+    required bool isSelected,
+    required bool isDark,
+  }) {
+    final theme = Theme.of(context);
+    final res = item.parsed;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5),
+      child: Material(
+        color: isSelected
+            ? theme.colorScheme.primaryContainer.withValues(
+                alpha: isDark ? 0.45 : 0.55,
+              )
+            : theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => setState(() => _selectedTxtIndex = index),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: !res.isValid
+                    ? Colors.red.withValues(alpha: 0.75)
+                    : (isSelected
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.outlineVariant),
+                width: isSelected ? 1.5 : 1.0,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  res.isValid
+                      ? (res.estaVacio
+                          ? Icons.warning_amber_rounded
+                          : Icons.check_circle)
+                      : Icons.error_outline,
+                  size: 18,
+                  color: res.isValid
+                      ? (res.estaVacio ? Colors.amber.shade700 : Colors.green)
+                      : Colors.red,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${item.fileName}  (${res.numeroLineas} líneas)',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
                     ),
                     overflow: TextOverflow.ellipsis,
                   ),
-                ],
+                ),
+                const SizedBox(width: 8),
+                const Text('Estrategia: ', style: TextStyle(fontSize: 12)),
+                DropdownButton<String>(
+                  value: EstrategiasJobs.todas.contains(item.estrategia)
+                      ? item.estrategia
+                      : EstrategiasJobs.standar5S,
+                  isDense: true,
+                  items: [
+                    for (final est in EstrategiasJobs.todas)
+                      DropdownMenuItem(value: est, child: Text(est)),
+                  ],
+                  onChanged: (val) {
+                    if (val == null) return;
+                    setState(() => item.estrategia = val);
+                  },
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close, size: 17),
+                  tooltip: 'Quitar archivo',
+                  onPressed: () {
+                    setState(() {
+                      _txtItems.removeAt(index);
+                      if (_txtItems.isEmpty) {
+                        _selectedTxtIndex = null;
+                      } else if ((_selectedTxtIndex ?? 0) >= _txtItems.length) {
+                        _selectedTxtIndex = _txtItems.length - 1;
+                      }
+                    });
+                  },
+                  visualDensity: VisualDensity.compact,
+                ),
               ],
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }

@@ -121,13 +121,24 @@ $txt5S
 ```
 ''';
 
+    // Panel 3 y Panel 4 no muestran botones de carga (centralizados en Operaciones)
+    expect(find.text('2. Importar predicción y reducciones'), findsNothing);
+    expect(find.text('3. Importar resultados y post-jornada'), findsNothing);
+
+    await tester.tap(find.text('Operaciones'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('2. Importar predicción y reducciones'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pegar desde portapapeles'));
     await tester.pumpAndSettle();
 
-    // Validación simultánea sin paso-a-paso 1 a 1
+    // Validación simultánea: pestaña .txt muestra cabecera clicable y visor completo
     expect(find.text('Reducciones .txt (1)'), findsOneWidget);
+    await tester.tap(find.text('Reducciones .txt (1)'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Muestra:'), findsNothing);
+    expect(find.textContaining('#001'), findsOneWidget);
+
     await tester.tap(find.text('Confirmar y guardar predicción'));
     await waitUntil(
       tester,
@@ -153,6 +164,11 @@ $cierreMd
 ```
 ''';
 
+    // Panel 4 no muestra botón de carga (centralizado en Operaciones)
+    expect(find.text('3. Importar resultados y post-jornada'), findsNothing);
+
+    await tester.tap(find.text('Operaciones'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('3. Importar resultados y post-jornada'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pegar desde portapapeles'));

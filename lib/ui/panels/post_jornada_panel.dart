@@ -18,12 +18,7 @@ import '../widgets/quiniela_boleto_grid.dart';
 ///   el nuevo diseño visual `QuinielaBoletoGrid` + columna separada de goles/marcador.
 /// - Resto del informe Markdown de auditoría (Secciones 2 y 3) debajo.
 class PostJornadaPanel extends StatefulWidget {
-  final VoidCallback onImportarResultados;
-
-  const PostJornadaPanel({
-    super.key,
-    required this.onImportarResultados,
-  });
+  const PostJornadaPanel({super.key});
 
   @override
   State<PostJornadaPanel> createState() => _PostJornadaPanelState();
@@ -101,20 +96,12 @@ class _PostJornadaPanelState extends State<PostJornadaPanel> {
               Text(
                 jornada.estado == JornadaEstado.jornadaValidada
                     ? 'Primero debes cargar el informe de predicción y reducciones desde el menú Operaciones.'
-                    : 'Cuando se publiquen los resultados oficiales y el escrutinio SELAE, importa el JSON de resultados y el informe de auditoría. Mientras tanto puedes minimizar este panel.',
+                    : 'Cuando se publiquen los resultados oficiales y el escrutinio SELAE, importa el JSON de resultados y el informe de auditoría desde el menú Operaciones. Mientras tanto puedes minimizar este panel.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
                 textAlign: TextAlign.center,
               ),
-              if (jornada.estado == JornadaEstado.prediccionValidada) ...[
-                const SizedBox(height: 14),
-                FilledButton.icon(
-                  onPressed: widget.onImportarResultados,
-                  icon: const Icon(Icons.fact_check_outlined),
-                  label: const Text('3. Importar resultados y post-jornada'),
-                ),
-              ],
             ],
           ),
         ),

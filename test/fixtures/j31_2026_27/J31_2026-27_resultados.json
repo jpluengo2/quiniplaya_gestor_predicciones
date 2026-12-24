@@ -1,0 +1,56 @@
+{
+  "temporada": "2026-27",
+  "numeroJornada": 31,
+  "resultados": [
+    { "orden": 1, "signo": "1" },
+    { "orden": 2, "signo": "2" },
+    { "orden": 3, "signo": "2" },
+    { "orden": 4, "signo": "1" },
+    { "orden": 5, "signo": "1" },
+    { "orden": 6, "signo": "2" },
+    { "orden": 7, "signo": "1" },
+    { "orden": 8, "signo": "2" },
+    { "orden": 9, "signo": "1" },
+    { "orden": 10, "signo": "1" },
+    { "orden": 11, "signo": "2" },
+    { "orden": 12, "signo": "1" },
+    { "orden": 13, "signo": "1" },
+    { "orden": 14, "signo": "X" },
+    { "orden": 15, "signo": "1", "marcadorPleno15": "2-1" }
+  ],
+  "escrutinio": [
+    { "categoria": "Pleno al 15", "acertantes": 175, "premioEuros": 4702.92 },
+    { "categoria": "1ª (14 Aciertos)", "acertantes": 929, "premioEuros": 545.82 },
+    { "categoria": "2ª (13 Aciertos)", "acertantes": 16673, "premioEuros": 14.26 },
+    { "categoria": "3ª (12 Aciertos)", "acertantes": 109637, "premioEuros": 4.34 },
+    { "categoria": "4ª (11 Aciertos)", "acertantes": 351731, "premioEuros": 0.00 }
+  ],
+  "balance": {
+    "global": {
+      "inversionEuros": 324.00,
+      "premiosEuros": 84.94,
+      "beneficioEuros": -239.06,
+      "roiPorcentaje": -73.78
+    },
+    "porEstrategia": {
+      "Standar-5S": {
+        "inversionEuros": 108.00,
+        "premiosEuros": 31.62,
+        "beneficioEuros": -76.38,
+        "roiPorcentaje": -70.72
+      },
+      "Standar-6S": {
+        "inversionEuros": 108.00,
+        "premiosEuros": 44.64,
+        "beneficioEuros": -63.36,
+        "roiPorcentaje": -58.67
+      },
+      "Alternativa": {
+        "inversionEuros": 108.00,
+        "premiosEuros": 8.68,
+        "beneficioEuros": -99.32,
+        "roiPorcentaje": -91.96
+      }
+    }
+  }
+}

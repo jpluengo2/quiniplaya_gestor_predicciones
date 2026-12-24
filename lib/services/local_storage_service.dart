@@ -16,7 +16,7 @@ class ReduccionArchivoInput {
   });
 }
 
-/// Servicio de persistencia local en Windows sobre la estructura de 4 carpetas
+/// Servicio de persistencia local en Windows sobre la estructura de 5 carpetas
 /// dentro de una carpeta común (`repositorio_quiniplaya`).
 class LocalStorageService {
   static const String defaultRepoFolderName = 'repositorio_quiniplaya';
@@ -24,12 +24,14 @@ class LocalStorageService {
   static const String dirPredicciones = '02_predicciones';
   static const String dirResultados = '03_resultados';
   static const String dirReducciones = '04_reducciones';
+  static const String dirAuditoria = '05_auditoria';
 
   static const List<String> subcarpetas = [
     dirJornadas,
     dirPredicciones,
     dirResultados,
     dirReducciones,
+    dirAuditoria,
   ];
 
   String _rootPath;
@@ -95,7 +97,18 @@ class LocalStorageService {
         '${jornada.filePrefix}_prediccion.md',
       );
 
-  String resultadosMdPath(JornadaModel jornada) => p.join(
+  String resultadosJsonPath(JornadaModel jornada) => p.join(
+        subfolderPath(dirResultados),
+        '${jornada.filePrefix}_resultados.json',
+      );
+
+  String auditoriaMdPath(JornadaModel jornada) => p.join(
+        subfolderPath(dirAuditoria),
+        '${jornada.filePrefix}_auditoria.md',
+      );
+
+  /// Ruta heredada de v1.0.0 para lectura retrocompatible si existiera.
+  String _legacyResultadosMdPath(JornadaModel jornada) => p.join(
         subfolderPath(dirResultados),
         '${jornada.filePrefix}_resultados.md',
       );
@@ -109,7 +122,7 @@ class LocalStorageService {
     );
   }
 
-  /// Garantiza que la carpeta raíz y las 4 subcarpetas operativas existen.
+  /// Garantiza que la carpeta raíz y las 5 subcarpetas operativas existen.
   Future<void> ensureRepositoryStructure() async {
     final rootDir = Directory(_rootPath);
     if (!await rootDir.exists()) {
@@ -123,7 +136,8 @@ class LocalStorageService {
     }
   }
 
-  /// Carga todas las jornadas almacenadas en `01_jornadas/`, ordenadas de más reciente a más antigua.
+  /// Carga todas las jornadas almacenadas en `01_jornadas/`, ordenadas en orden
+  /// descendente de mayor a menor número de jornada (y temporada descendente en empate).
   Future<List<JornadaModel>> loadAllJornadas() async {
     await ensureRepositoryStructure();
     final dir = Directory(subfolderPath(dirJornadas));
@@ -144,15 +158,15 @@ class LocalStorageService {
     }
 
     jornadas.sort((a, b) {
-      final tempCmp = b.temporada.compareTo(a.temporada);
-      if (tempCmp != 0) return tempCmp;
-      return b.numeroJornada.compareTo(a.numeroJornada);
+      final numCmp = b.numeroJornada.compareTo(a.numeroJornada);
+      if (numCmp != 0) return numCmp;
+      return b.temporada.compareTo(a.temporada);
     });
 
     return jornadas;
   }
 
-  /// Acción 1: guarda y renombra el JSON de alta (`jornada_validada`).
+  /// Acción 1: guarda y renombra el JSON de alta (`01_jornadas/`).
   Future<JornadaModel> saveAltaJornada(JornadaModel jornada) async {
     await ensureRepositoryStructure();
     final sealed = jornada.copyWith(
@@ -165,7 +179,7 @@ class LocalStorageService {
     return sealed;
   }
 
-  /// Acción 2: guarda informe técnico `.md` y archivos auxiliares `.txt` (`prediccion_validada`).
+  /// Acción 2: guarda informe técnico `.md` (`02_predicciones/`) y archivos `.txt` (`04_reducciones/`).
   Future<JornadaModel> savePrediccionYReducciones({
     required JornadaModel jornada,
     required String prediccionMarkdown,
@@ -196,7 +210,8 @@ class LocalStorageService {
     return updated;
   }
 
-  /// Acción 3: fusiona resultados/escrutinio/balance en `01_jornadas/` y guarda informe en `03_resultados/`.
+  /// Acción 3: guarda el JSON de resultados en `03_resultados/`, el informe de auditoría `.md`
+  /// en `05_auditoria/` y actualiza la jornada fusionada en `01_jornadas/`.
   Future<JornadaModel> saveCierreJornada({
     required JornadaModel jornada,
     required List<ResultadoPartido> resultados,
@@ -205,10 +220,24 @@ class LocalStorageService {
     required String resultadosMarkdown,
   }) async {
     await ensureRepositoryStructure();
+    const encoder = JsonEncoder.withIndent('  ');
 
-    final mdFile = File(resultadosMdPath(jornada));
+    // 1. Guarda JSON de resultados y escrutinio en 03_resultados/
+    final resultadosPayload = <String, dynamic>{
+      'temporada': jornada.temporada,
+      'numeroJornada': jornada.numeroJornada,
+      'resultados': resultados.map((r) => r.toJson()).toList(),
+      'escrutinio': escrutinio.map((e) => e.toJson()).toList(),
+      if (balance != null) 'balance': balance.toJson(),
+    };
+    final resJsonFile = File(resultadosJsonPath(jornada));
+    await resJsonFile.writeAsString('${encoder.convert(resultadosPayload)}\n');
+
+    // 2. Guarda informe de auditoría post-jornada en 05_auditoria/
+    final mdFile = File(auditoriaMdPath(jornada));
     await mdFile.writeAsString(resultadosMarkdown);
 
+    // 3. Actualiza la jornada fusionada en 01_jornadas/
     final closed = jornada.copyWith(
       estado: JornadaEstado.jornadaCerrada,
       fechaCierre: DateTime.now(),
@@ -216,9 +245,7 @@ class LocalStorageService {
       escrutinio: escrutinio,
       balance: balance,
     );
-
     final jsonFile = File(jornadaJsonPath(closed));
-    const encoder = JsonEncoder.withIndent('  ');
     await jsonFile.writeAsString('${encoder.convert(closed.toJson())}\n');
     return closed;
   }
@@ -230,11 +257,17 @@ class LocalStorageService {
     return file.readAsString();
   }
 
-  /// Lee el informe Markdown de auditoría post-jornada si existe en `03_resultados/`.
+  /// Lee el informe Markdown de auditoría desde `05_auditoria/` (con respaldo retrocompatible en `03_resultados/`).
   Future<String?> readResultadosMarkdown(JornadaModel jornada) async {
-    final file = File(resultadosMdPath(jornada));
-    if (!await file.exists()) return null;
-    return file.readAsString();
+    final file = File(auditoriaMdPath(jornada));
+    if (await file.exists()) {
+      return file.readAsString();
+    }
+    final legacy = File(_legacyResultadosMdPath(jornada));
+    if (await legacy.exists()) {
+      return legacy.readAsString();
+    }
+    return null;
   }
 
   /// Carga los archivos `.txt` de reducción asociados a la jornada desde `04_reducciones/`.
@@ -274,7 +307,7 @@ class LocalStorageService {
     return result;
   }
 
-  /// Lista todas las rutas absolutas de archivos asociados a una jornada en las 4 carpetas.
+  /// Lista todas las rutas absolutas de archivos asociados a una jornada en las 5 carpetas.
   Future<List<File>> listJornadaFiles(JornadaModel jornada) async {
     await ensureRepositoryStructure();
     final prefix = '${jornada.filePrefix}_';
@@ -293,7 +326,7 @@ class LocalStorageService {
     return files;
   }
 
-  /// Borra de forma completa y limpia todos los archivos de la jornada en las 4 carpetas.
+  /// Borra de forma completa y limpia todos los archivos de la jornada en las 5 carpetas.
   Future<int> deleteJornadaComplete(JornadaModel jornada) async {
     final files = await listJornadaFiles(jornada);
     var deletedCount = 0;

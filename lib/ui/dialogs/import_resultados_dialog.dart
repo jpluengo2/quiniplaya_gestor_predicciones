@@ -177,7 +177,7 @@ class _ImportResultadosDialogState extends State<ImportResultadosDialog>
                   '3. Resultados y Post-Jornada · ${widget.jornada.etiquetaCorta}',
                 ),
                 Text(
-                  'Actualiza 01_jornadas/ y guarda auditoría en 03_resultados/ → jornada_cerrada',
+                  'Guarda en 03_resultados/ (JSON) y 05_auditoria/ (Markdown)',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),

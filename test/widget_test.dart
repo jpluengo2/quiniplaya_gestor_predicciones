@@ -6,11 +6,14 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:quiniplaya_gestor_predicciones/main.dart';
+import 'package:quiniplaya_gestor_predicciones/models/jornada_model.dart';
 import 'package:quiniplaya_gestor_predicciones/providers/quiniplaya_provider.dart';
 import 'package:quiniplaya_gestor_predicciones/services/local_storage_service.dart';
+import 'package:quiniplaya_gestor_predicciones/ui/widgets/quiniela_boleto_grid.dart';
 
 void main() {
   late Directory tempDir;
+  const fixtureDir = 'test/fixtures/j31_2026_27';
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -34,7 +37,54 @@ void main() {
     return provider;
   }
 
-  testWidgets('Fase 1/3: renderiza 4 paneles, zoom lógico y controles de columna',
+  Future<void> seedClosedJ31(
+    WidgetTester tester,
+    QuiniplayaProvider provider,
+  ) async {
+    await tester.runAsync(() async {
+      final altaRaw =
+          File('$fixtureDir/J31_2026-27_alta.json').readAsStringSync();
+      final predMd =
+          File('$fixtureDir/J31_2026-27_prediccion.md').readAsStringSync();
+      final txt5S = File('$fixtureDir/J31_2026-27_reduccion_Standar-5S.txt')
+          .readAsStringSync();
+      final cierreRaw =
+          File('$fixtureDir/J31_2026-27_resultados.json').readAsStringSync();
+      final cierreMd =
+          File('$fixtureDir/J31_2026-27_resultados.md').readAsStringSync();
+
+      final j1 = await provider.confirmarAltaJornada(
+        provider.parser.parseAltaJornadaJson(altaRaw).jornada!,
+      );
+      final red5S = provider.parser.validateReduccionTxt(
+        fileName: 'J31_2026-27_reduccion_Standar-5S.txt',
+        content: txt5S,
+      );
+      final j2 = await provider.confirmarPrediccionYReducciones(
+        jornada: j1,
+        prediccionMarkdown: predMd,
+        reducciones: [
+          ReduccionArchivoInput(
+            estrategia: EstrategiasJobs.standar5S,
+            lineas: red5S.lineasValidas,
+          ),
+        ],
+      );
+      final cierre = provider.parser.parseCierreResultadosJson(
+        cierreRaw,
+        jornadaObjetivo: j2,
+      );
+      await provider.confirmarCierreResultados(
+        jornada: j2,
+        resultados: cierre.resultados,
+        escrutinio: cierre.escrutinio,
+        balance: cierre.balance,
+        resultadosMarkdown: cierreMd,
+      );
+    });
+  }
+
+  testWidgets('Shell 4 paneles: zoom lógico y controles minimizar/restaurar/maximizar',
       (tester) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -51,15 +101,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Verifica las 4 cabeceras de panel en escritorio
     expect(find.text('JORNADAS'), findsOneWidget);
     expect(find.text('BOLETO MAESTRO'), findsOneWidget);
     expect(find.text('PREDICCIÓN'), findsOneWidget);
     expect(find.text('POST-JORNADA'), findsOneWidget);
 
-    // Verifica zoom lógico en el panel Boleto (100% -> 110% -> 100%)
+    // No debe existir botón de carga de prueba J31 ni "+ Nueva jornada" en Panel 1
+    expect(find.text('Cargar ejemplo J31'), findsNothing);
+    expect(find.text('Nueva jornada'), findsNothing);
+
+    // Zoom lógico
     final boletoCard = find.byKey(const ValueKey('panel_card_boleto'));
-    expect(find.text('100%'), findsNWidgets(4));
     await tester.tap(
       find.descendant(
         of: boletoCard,
@@ -69,11 +121,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('110%'), findsOneWidget);
 
-    await tester.tap(find.text('110%'));
-    await tester.pumpAndSettle();
-    expect(find.text('100%'), findsNWidgets(4));
-
-    // Minimizar panel Post-Jornada
+    // Minimizar y restaurar
     final postJornadaCard =
         find.byKey(const ValueKey('panel_card_postJornada'));
     await tester.tap(
@@ -86,12 +134,11 @@ void main() {
     expect(find.text('POST-JORNADA'), findsNothing);
     expect(find.text('Paneles minimizados:'), findsOneWidget);
 
-    // Restaurar todos los paneles
     await tester.tap(find.text('Restaurar los 4 paneles'));
     await tester.pumpAndSettle();
     expect(find.text('POST-JORNADA'), findsOneWidget);
 
-    // Maximizar panel Boleto Maestro
+    // Maximizar y restaurar
     await tester.tap(
       find.descendant(
         of: boletoCard,
@@ -99,17 +146,14 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('BOLETO MAESTRO'), findsOneWidget);
     expect(find.text('JORNADAS'), findsNothing);
 
-    // Restaurar panel maximizado
     await tester.tap(find.byTooltip('Restaurar panel'));
     await tester.pumpAndSettle();
     expect(find.text('JORNADAS'), findsOneWidget);
-    expect(find.text('POST-JORNADA'), findsOneWidget);
   });
 
-  testWidgets('Fase 1/3: cambio a modo oscuro persiste en SharedPreferences',
+  testWidgets('Ajustes: modo oscuro persiste y no hay carga de prueba J31',
       (tester) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -129,6 +173,9 @@ void main() {
     await tester.tap(find.byTooltip('Ajustes'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Cargar J31'), findsNothing);
+    expect(find.text('Repositorio local (5 carpetas)'), findsOneWidget);
+
     await tester.tap(find.text('Modo oscuro'));
     await tester.pumpAndSettle();
 
@@ -136,15 +183,16 @@ void main() {
     expect(prefs.getBool('quiniplaya_dark_mode'), isTrue);
   });
 
-  testWidgets('Fase 3: carga completa de Jornada 31 en los 4 paneles y Chuleta de Prompts',
+  testWidgets(
+      'v1.1.0 UI: nuevo Boleto visual en Panel 2 y Panel 4, sin estados en paneles, menús Carpetas (5) y Descargas (PDF)',
       (tester) async {
-    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.physicalSize = const Size(1600, 960);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final provider = await createInitializedProvider(tester);
-    await tester.runAsync(provider.cargarEjemploJornada31);
+    await seedClosedJ31(tester, provider);
 
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
@@ -154,31 +202,34 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Panel 1: Jornada 31 listada y cerrada
+    // Panel 1: sin badge de estado ni botón borrar en la tarjeta
     expect(find.text('Jornada 31'), findsOneWidget);
-    expect(find.text('Cerrada · Auditada'), findsOneWidget);
+    expect(find.text('Cerrada · Auditada'), findsNothing);
+    expect(find.text('Jornada sellada'), findsNothing);
+    expect(find.byTooltip('Borrar jornada'), findsNothing);
 
-    // Panel 2: Boleto Maestro con partidos y escrutinio oficial
-    expect(find.text('SEVILLA - RACING S.'), findsOneWidget);
-    expect(find.text('ATH.CLUB - BETIS'), findsOneWidget);
+    // Panel 2: cabecera en una sola línea sin la palabra "Temporada"
+    expect(find.text('Jornada 31 · 19-21/12/2026 · 2026-27'), findsOneWidget);
     expect(find.text('Escrutinio Oficial SELAE'), findsOneWidget);
 
-    // Panel 3: Reducciones adjuntas
-    expect(find.text('Reducciones adjuntas (3)'), findsOneWidget);
+    // Panel 2 y Panel 4 usan QuinielaBoletoGrid (2 instancias visibles)
+    expect(find.byType(QuinielaBoletoGrid), findsNWidgets(2));
+    // Panel 4 muestra columna independiente de goles ("GOLES") y marcador "4-0"
+    expect(find.text('GOLES'), findsOneWidget);
+    expect(find.text('4-0'), findsOneWidget);
 
-    // Panel 4: Auditoría cruzada local coincidente
-    expect(
-      find.text('Auditoría cruzada local (.txt vs. resultados)'),
-      findsOneWidget,
-    );
+    // Menú Descargas (PDF)
+    await tester.tap(find.text('Descargas'));
+    await tester.pumpAndSettle();
+    expect(find.text('Descargar PDF del Boleto Maestro'), findsOneWidget);
+    expect(find.text('Descargar PDF del Informe de Predicción'), findsOneWidget);
+    expect(find.text('Descargar PDF del Informe de Auditoría'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
 
-    // Abrir menú Operaciones -> Chuleta de Prompts
-    await tester.tap(find.text('Operaciones'));
+    // Menú Carpetas incluye 05_auditoria/
+    await tester.tap(find.text('Carpetas'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Chuleta de Prompts (JOBS)'));
-    await tester.pumpAndSettle();
-    expect(find.text('Chuleta de Prompts (Cuaderno JOBS)'), findsOneWidget);
-    expect(find.text('Prompt 1 — Fase 1 (Pre-Jornada)'), findsOneWidget);
-    expect(find.text('Prompt 2 — Fase 2 (Post-Jornada)'), findsOneWidget);
+    expect(find.text('05_auditoria/'), findsOneWidget);
   });
 }

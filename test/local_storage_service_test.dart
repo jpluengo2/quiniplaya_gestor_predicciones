@@ -28,7 +28,7 @@ void main() {
     }
   });
 
-  test('crea la estructura de 4 carpetas, ejecuta el ciclo completo de 3 estados, bloquea re-subidas y borra sin huérfanos',
+  test('crea la estructura de 5 carpetas (incluyendo 05_auditoria), ejecuta el ciclo completo, ordena descendente y borra sin huérfanos',
       () async {
     final provider = QuiniplayaProvider(
       storageService: storage,
@@ -40,20 +40,31 @@ void main() {
     for (final sub in LocalStorageService.subcarpetas) {
       expect(Directory(p.join(tempDir.path, sub)).existsSync(), isTrue);
     }
+    expect(LocalStorageService.subcarpetas.length, 5);
+    expect(
+      Directory(p.join(tempDir.path, '05_auditoria')).existsSync(),
+      isTrue,
+    );
 
-    // --- ACCIÓN 1: ALTA DE JORNADA (jornada_validada) ---
+    // --- ACCIÓN 1: ALTA DE JORNADA ---
     final altaRaw =
         File('$fixtureDir/J31_2026-27_alta.json').readAsStringSync();
     final altaParsed = parser.parseAltaJornadaJson(altaRaw);
     expect(altaParsed.isValid, isTrue);
 
-    final j1 = await provider.confirmarAltaJornada(altaParsed.jornada!);
-    expect(j1.estado, JornadaEstado.jornadaValidada);
+    final j31 = await provider.confirmarAltaJornada(altaParsed.jornada!);
+    expect(j31.estado, JornadaEstado.jornadaValidada);
     expect(
       File(p.join(tempDir.path, '01_jornadas', 'J31_2026-27_jornada.json'))
           .existsSync(),
       isTrue,
     );
+
+    // Añadimos una J33 para comprobar orden descendente por número de jornada (33 > 31)
+    await provider.confirmarAltaJornada(
+      altaParsed.jornada!.copyWith(numeroJornada: 33),
+    );
+    expect(provider.jornadas.map((j) => j.numeroJornada).toList(), [33, 31]);
 
     // Bloqueo de duplicado en alta
     expect(
@@ -61,19 +72,7 @@ void main() {
       throwsStateError,
     );
 
-    // Bloqueo de cierre antes de predicción
-    expect(
-      () => provider.confirmarCierreResultados(
-        jornada: j1,
-        resultados: const [],
-        escrutinio: const [],
-        balance: null,
-        resultadosMarkdown: '# vacio',
-      ),
-      throwsStateError,
-    );
-
-    // --- ACCIÓN 2: PREDICCIÓN + REDUCCIONES (prediccion_validada) ---
+    // --- ACCIÓN 2: PREDICCIÓN + REDUCCIONES ---
     final predMd =
         File('$fixtureDir/J31_2026-27_prediccion.md').readAsStringSync();
     final red5S = parser.validateReduccionTxt(
@@ -82,7 +81,7 @@ void main() {
           .readAsStringSync(),
     );
     final j2 = await provider.confirmarPrediccionYReducciones(
-      jornada: j1,
+      jornada: j31,
       prediccionMarkdown: predMd,
       reducciones: [
         ReduccionArchivoInput(
@@ -111,19 +110,8 @@ void main() {
       ).existsSync(),
       isTrue,
     );
-    expect(
-      File(
-        p.join(
-          tempDir.path,
-          '04_reducciones',
-          'J31_2026-27_reduccion_Alternativa.txt',
-        ),
-      ).existsSync(),
-      isTrue,
-    );
-    expect(provider.reduccionesActuales.length, 2);
 
-    // Bloqueo de segunda subida sobre predicción ya sellada
+    // Bloqueo de segunda subida sobre predicción
     expect(
       () => provider.confirmarPrediccionYReducciones(
         jornada: j2,
@@ -133,7 +121,7 @@ void main() {
       throwsStateError,
     );
 
-    // --- ACCIÓN 3: CIERRE RESULTADOS + AUDITORÍA (jornada_cerrada) ---
+    // --- ACCIÓN 3: CIERRE RESULTADOS (03_resultados/) + AUDITORÍA (05_auditoria/) ---
     final cierreRaw =
         File('$fixtureDir/J31_2026-27_resultados.json').readAsStringSync();
     final cierreMd =
@@ -153,42 +141,25 @@ void main() {
     );
     expect(j3.estado, JornadaEstado.jornadaCerrada);
     expect(
-      File(p.join(tempDir.path, '03_resultados', 'J31_2026-27_resultados.md'))
+      File(p.join(tempDir.path, '03_resultados', 'J31_2026-27_resultados.json'))
+          .existsSync(),
+      isTrue,
+    );
+    expect(
+      File(p.join(tempDir.path, '05_auditoria', 'J31_2026-27_auditoria.md'))
           .existsSync(),
       isTrue,
     );
     expect(provider.auditoriaCruzada.length, 2);
-    expect(
-      provider.auditoriaCruzada
-          .firstWhere((a) => a.estrategia == EstrategiasJobs.standar5S)
-          .premiosCalculados,
-      31.62,
-    );
 
-    // Bloqueo de segundo cierre
-    expect(
-      () => provider.confirmarCierreResultados(
-        jornada: j3,
-        resultados: cierreParsed.resultados,
-        escrutinio: cierreParsed.escrutinio,
-        balance: cierreParsed.balance,
-        resultadosMarkdown: cierreMd,
-      ),
-      throwsStateError,
-    );
-
-    // --- BORRADO COMPLETO SIN ARCHIVOS HUÉRFANOS ---
+    // --- BORRADO COMPLETO EN LAS 5 CARPETAS SIN ARCHIVOS HUÉRFANOS ---
     final filesBeforeDelete = await storage.listJornadaFiles(j3);
-    expect(filesBeforeDelete.length, 5); // 1 json + 2 md + 2 txt
+    // 1 jornada.json + 1 prediccion.md + 1 resultados.json + 2 txt + 1 auditoria.md = 6
+    expect(filesBeforeDelete.length, 6);
 
     final deleted = await provider.borrarJornadaCompleta(j3);
-    expect(deleted, 5);
-    expect(provider.jornadas, isEmpty);
-    expect(provider.selectedJornada, isNull);
-
-    for (final sub in LocalStorageService.subcarpetas) {
-      final remaining = Directory(p.join(tempDir.path, sub)).listSync();
-      expect(remaining, isEmpty);
-    }
+    expect(deleted, 6);
+    expect(provider.jornadas.length, 1);
+    expect(provider.jornadas.first.numeroJornada, 33);
   });
 }

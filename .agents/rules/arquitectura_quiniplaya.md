@@ -9,8 +9,15 @@
 4. **Herencia de diseño y ergonomía:**
    - Reutilizar el patrón `PanelCard` con zoom lógico (`50%` a `250%` vía `MediaQuery` + `TextScaler`) y controles de columna (**Minimizar**, **Restaurar**, **Maximizar**).
    - Mantener `ThemeMode` global en `QuiniplayaProvider` persistido en `SharedPreferences`, `MyCustomScrollBehavior` (ratón + táctil) e `initializeDateFormatting('es_ES')` en `main()`.
-5. **Máquina de 3 estados y repositorio en 4 carpetas:**
-   - Estados estrictos: `jornada_validada` → `prediccion_validada` → `jornada_cerrada`.
-   - Bloquear segundas subidas tras sellar una fase; la corrección de errores graves sellados se realiza mediante borrado completo de la jornada (limpieza atómica en las 4 carpetas).
-   - Estructura común `repositorio_quiniplaya/` con `01_jornadas/`, `02_predicciones/`, `03_resultados/` y `04_reducciones/` y nomenclatura `JXX_<temporada>_...`.
-   - Los archivos `.txt` de reducción validan estrictamente los 14 signos `[1, X, 2]` por línea no vacía, admitiendo cualquier número de líneas (incluso `0`, avisando si está vacío).
+   - Mostrar el estado de la jornada únicamente en la barra superior de título; suprimir menciones de estados internos en los 4 paneles y diálogos.
+5. **Control interno de 3 fases y repositorio en 5 carpetas:**
+   - Control interno estricto: alta de jornada → carga de predicción y reducciones → carga de resultados y auditoría.
+   - Bloquear segundas subidas tras sellar una fase; la corrección de errores graves sellados se realiza mediante `Operaciones → Borrar jornada seleccionada` (limpieza atómica en las 5 carpetas).
+   - Estructura común `repositorio_quiniplaya/` con:
+     - `01_jornadas/` (`JXX_<temporada>_jornada.json`)
+     - `02_predicciones/` (`JXX_<temporada>_prediccion.md`)
+     - `03_resultados/` (`JXX_<temporada>_resultados.json`)
+     - `04_reducciones/` (`JXX_<temporada>_reduccion_<estrategia>.txt`)
+     - `05_auditoria/` (`JXX_<temporada>_auditoria.md`)
+   - Los archivos `.txt` de reducción validan estrictamente los 14 signos `[1, X, 2]` por línea no vacía, admitiendo cualquier número de líneas (incluso `0`, avisando si está vacío). En el PDF descargable de Predicción no se incluyen los archivos `.txt`.
+6. **Documentación técnica:** Mantener la documentación técnica del proyecto centralizada en `/docs/`.

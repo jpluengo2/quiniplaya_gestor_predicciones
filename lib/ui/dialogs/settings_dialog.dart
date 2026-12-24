@@ -7,8 +7,7 @@ import '../../providers/quiniplaya_provider.dart';
 /// Diálogo de Ajustes globales:
 /// - Modo oscuro global persistente
 /// - Temporada activa (`2026-27` por defecto)
-/// - Ruta del repositorio local de las 4 carpetas (editable y restablecible)
-/// - Botón auxiliar para cargar la Jornada 31 (2026-27) de ejemplo
+/// - Ruta del repositorio local de las 5 carpetas (editable y restablecible)
 class SettingsDialog extends StatefulWidget {
   const SettingsDialog({super.key});
 
@@ -43,31 +42,6 @@ class _SettingsDialogState extends State<SettingsDialog> {
     setState(() => _isBusy = true);
     try {
       await context.read<QuiniplayaProvider>().setRepoRootPath(selectedDir);
-    } finally {
-      if (mounted) {
-        setState(() => _isBusy = false);
-      }
-    }
-  }
-
-  Future<void> _cargarEjemploJ31() async {
-    setState(() => _isBusy = true);
-    try {
-      final j = await context.read<QuiniplayaProvider>().cargarEjemploJornada31();
-      if (!mounted) return;
-      Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Jornada de ejemplo ${j.etiquetaCorta} cargada en las 4 carpetas del repositorio.',
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al cargar ejemplo J31: $e')),
-      );
     } finally {
       if (mounted) {
         setState(() => _isBusy = false);
@@ -149,7 +123,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
               const Divider(),
               const SizedBox(height: 6),
               Text(
-                'Repositorio local (4 carpetas)',
+                'Repositorio local (5 carpetas)',
                 style: theme.textTheme.labelLarge?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
@@ -179,7 +153,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 children: [
                   OutlinedButton.icon(
                     onPressed: _isBusy ? null : _selectRepoFolder,
-                    icon: const Icon(Icons.drive_folder_upload_outlined, size: 17),
+                    icon:
+                        const Icon(Icons.drive_folder_upload_outlined, size: 17),
                     label: const Text('Cambiar carpeta...'),
                   ),
                   TextButton.icon(
@@ -199,24 +174,11 @@ class _SettingsDialogState extends State<SettingsDialog> {
               ),
               const SizedBox(height: 12),
               const Divider(),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.auto_fix_high_outlined),
-                title: const Text('Cargar Jornada 31 (2026-27) de ejemplo'),
-                subtitle: const Text(
-                  'Copia los fixtures reales completos (JSON, informes y 3 reducciones) en el repositorio activo.',
-                ),
-                trailing: FilledButton.tonal(
-                  onPressed: _isBusy ? null : _cargarEjemploJ31,
-                  child: const Text('Cargar J31'),
-                ),
-              ),
-              const Divider(),
               const ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.info_outline),
                 title: Text('La Quiniplaya: Gestor de Predicciones'),
-                subtitle: Text('Windows Desktop (x64) · Versión 1.0.0'),
+                subtitle: Text('Windows Desktop (x64) · Versión 1.1.0'),
               ),
             ],
           ),

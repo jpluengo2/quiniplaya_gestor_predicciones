@@ -1,22 +1,44 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:intl/intl.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:provider/provider.dart';
 
 import '../../config/app_theme.dart';
 import '../../models/jornada_model.dart';
 import '../../providers/quiniplaya_provider.dart';
 import '../../services/import_parser_service.dart';
-import '../widgets/markdown_report_viewer.dart';
+import '../widgets/custom_pre_builder.dart';
+import '../widgets/quiniela_boleto_grid.dart';
 
-/// Panel 4: Auditoría Post-Jornada (Markdown GFM), resumen económico ROI
-/// y auditoría local cruzada opcional de los archivos `.txt` frente al resultado real.
-class PostJornadaPanel extends StatelessWidget {
+/// Panel 4: Auditoría Post-Jornada.
+/// - Línea superior de datos económicos (Inversión, Premios, Beneficio, ROI Global).
+/// - Sección desplegable de Auditoría Cruzada Local (.txt vs. resultados).
+/// - Sección 1 («Validación de Estrategias frente al Resultado Real») presentada con
+///   el nuevo diseño visual `QuinielaBoletoGrid` + columna separada de goles/marcador.
+/// - Resto del informe Markdown de auditoría (Secciones 2 y 3) debajo.
+class PostJornadaPanel extends StatefulWidget {
   final VoidCallback onImportarResultados;
 
   const PostJornadaPanel({
     super.key,
     required this.onImportarResultados,
   });
+
+  @override
+  State<PostJornadaPanel> createState() => _PostJornadaPanelState();
+}
+
+class _PostJornadaPanelState extends State<PostJornadaPanel> {
+  final ScrollController _verticalController = ScrollController();
+  final ScrollController _boletoHorizontalController = ScrollController();
+
+  @override
+  void dispose() {
+    _verticalController.dispose();
+    _boletoHorizontalController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +77,7 @@ class PostJornadaPanel extends StatelessWidget {
       return const Center(child: CircularProgressIndicator());
     }
 
-    if (jornada.estado != JornadaEstado.jornadaCerrada) {
+    if (!jornada.tieneResultados) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -69,7 +91,7 @@ class PostJornadaPanel extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                'Jornada aún abierta',
+                'Auditoría post-jornada pendiente',
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
@@ -78,8 +100,8 @@ class PostJornadaPanel extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 jornada.estado == JornadaEstado.jornadaValidada
-                    ? 'Primero debes completar la carga del informe de predicción (Acción 2).'
-                    : 'Cuando finalicen los partidos y se publique el escrutinio SELAE, importa el JSON de resultados y el informe de auditoría. Mientras tanto puedes minimizar este panel.',
+                    ? 'Primero debes cargar el informe de predicción y reducciones desde el menú Operaciones.'
+                    : 'Cuando se publiquen los resultados oficiales y el escrutinio SELAE, importa el JSON de resultados y el informe de auditoría. Mientras tanto puedes minimizar este panel.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -88,7 +110,7 @@ class PostJornadaPanel extends StatelessWidget {
               if (jornada.estado == JornadaEstado.prediccionValidada) ...[
                 const SizedBox(height: 14),
                 FilledButton.icon(
-                  onPressed: onImportarResultados,
+                  onPressed: widget.onImportarResultados,
                   icon: const Icon(Icons.fact_check_outlined),
                   label: const Text('3. Importar resultados y post-jornada'),
                 ),
@@ -104,6 +126,14 @@ class PostJornadaPanel extends StatelessWidget {
       symbol: '€',
       decimalDigits: 2,
     );
+    final marcadores =
+        QuinielaBoletoGrid.extractMarcadoresFromAuditoriaMd(markdown);
+    final remainingMarkdown = (markdown != null && markdown.trim().isNotEmpty)
+        ? QuinielaBoletoGrid.stripSection1FromAuditoriaMd(markdown)
+        : '';
+
+    final bodyColor = isDark ? Colors.grey.shade200 : Colors.black87;
+    final titleColor = isDark ? Colors.white : const Color(0xFF0F172A);
 
     return Column(
       children: [
@@ -113,14 +143,91 @@ class PostJornadaPanel extends StatelessWidget {
           _buildCrossAuditExpansion(context, auditoriaCruzada, euroFmt, isDark),
         const Divider(height: 1),
         Expanded(
-          child: (markdown == null || markdown.trim().isEmpty)
-              ? const Center(
-                  child: Text('No se encontró el archivo Markdown de auditoría.'),
-                )
-              : MarkdownReportViewer(
-                  key: ValueKey('post_md_${jornada.idUnico}'),
-                  data: markdown,
-                ),
+          child: Scrollbar(
+            controller: _verticalController,
+            thumbVisibility: true,
+            child: SingleChildScrollView(
+              controller: _verticalController,
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '1. Validación de Estrategias frente al Resultado Real',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Scrollbar(
+                    controller: _boletoHorizontalController,
+                    thumbVisibility: true,
+                    notificationPredicate: (n) => n.depth == 0,
+                    child: SingleChildScrollView(
+                      controller: _boletoHorizontalController,
+                      scrollDirection: Axis.horizontal,
+                      child: QuinielaBoletoGrid(
+                        jornada: jornada,
+                        showHorario: false,
+                        showPorcentajes: false,
+                        marcadoresPorOrden: marcadores,
+                      ),
+                    ),
+                  ),
+                  if (remainingMarkdown.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    MarkdownBody(
+                      data: remainingMarkdown,
+                      selectable: true,
+                      extensionSet: md.ExtensionSet.gitHubFlavored,
+                      builders: {
+                        'pre': CustomPreBuilder(theme.brightness),
+                      },
+                      styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
+                        p: TextStyle(height: 1.5, fontSize: 14, color: bodyColor),
+                        listBullet: TextStyle(fontSize: 14, color: bodyColor),
+                        h1: TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.bold,
+                          color: titleColor,
+                        ),
+                        h2: TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.bold,
+                          color: theme.colorScheme.primary,
+                        ),
+                        h3: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: titleColor,
+                        ),
+                        strong: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: titleColor,
+                        ),
+                        tableHead: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12.5,
+                          color: titleColor,
+                        ),
+                        tableBody: TextStyle(fontSize: 12.5, color: bodyColor),
+                        tableBorder: TableBorder.all(
+                          color: theme.colorScheme.outlineVariant,
+                          width: 0.8,
+                        ),
+                        tableCellsPadding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 6,
+                        ),
+                        tableColumnWidth: const IntrinsicColumnWidth(),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
         ),
       ],
     );
@@ -163,7 +270,8 @@ class PostJornadaPanel extends StatelessWidget {
           ),
           _MetricPill(
             label: 'ROI Global',
-            value: '${g.roiPorcentaje >= 0 ? '+' : ''}${g.roiPorcentaje.toStringAsFixed(2)}%',
+            value:
+                '${g.roiPorcentaje >= 0 ? '+' : ''}${g.roiPorcentaje.toStringAsFixed(2)}%',
             valueColor: positive
                 ? (isDark ? Colors.green.shade300 : Colors.green.shade800)
                 : (isDark ? Colors.red.shade300 : Colors.red.shade800),

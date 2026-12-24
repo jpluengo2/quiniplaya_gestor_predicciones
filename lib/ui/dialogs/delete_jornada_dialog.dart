@@ -80,7 +80,7 @@ class _DeleteJornadaDialogState extends State<DeleteJornadaDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Esta acción eliminará permanentemente la jornada seleccionada y todos sus archivos asociados en las 4 carpetas locales:',
+              'Esta acción eliminará permanentemente la jornada seleccionada y todos sus archivos asociados en las 5 carpetas locales:',
             ),
             const SizedBox(height: 12),
             if (_isLoading)

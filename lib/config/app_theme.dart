@@ -1,16 +1,27 @@
 import 'package:flutter/material.dart';
 
-/// Paleta de identidad «Verde Quiniela» con acentos técnicos en modo claro y oscuro.
+/// Paleta de identidad de «La Quiniplaya» en modo claro y oscuro.
 class AppTheme {
   static const Color seedColor = Color(0xFF15803D);
 
   // Colores diferenciados para las 4 cabeceras de panel
-  static const Color panelJornadasColor = Color(0xFF15803D);
-  static const Color panelBoletoColor = Color(0xFF1D4ED8);
-  static const Color panelPrediccionColor = Color(0xFF0F766E);
-  static const Color panelPostJornadaColor = Color(0xFFB45309);
+  static const Color panelJornadasColor = Color(0xFFCA8A04); // Gama amarilla
+  static const Color panelBoletoColor = Color(0xFF1D4ED8); // Azul técnico
+  static const Color panelPrediccionColor = Color(0xFF0F766E); // Esmeralda
+  static const Color panelPostJornadaColor = Color(0xFF9A3412); // Terracota
 
-  // Colores semánticos del boleto (acierto / fallo / valor esperado)
+  // Fondos específicos por panel
+  static const Color panelJornadasBgLight = Color(0xFFFFFBEB);
+  static const Color panelJornadasBgDark = Color(0xFF1B1911);
+  static const Color panelBoletoBgLight = Color(0xFFEFF6FF); // Azul suave
+  static const Color panelBoletoBgDark = Color(0xFF111927);
+  static const Color panelPrediccionBgLight = Colors.white; // Fondo blanco puro
+  static const Color panelPrediccionBgDark = Color(0xFF181A1B);
+
+  // Colores semánticos del boleto estilo SELAE
+  static const Color quinielaCoral = Color(0xFFE27D7D);
+  static const Color quinielaCoralLine = Color(0xFFD9534F);
+  static const Color quinielaNavy = Color(0xFF1E3A8A);
   static const Color aciertoLight = Color(0xFFDCFCE7);
   static const Color aciertoDark = Color(0xFF14532D);
   static const Color falloLight = Color(0xFFFEE2E2);

@@ -12,34 +12,20 @@ import '../../services/import_parser_service.dart';
 import '../../services/local_storage_service.dart';
 import '../widgets/markdown_report_viewer.dart';
 
-/// Elemento individual del flujo paso a paso (1 a 1) de validación en Acción 2.
-class _PendingReviewItem {
-  final bool isMarkdown;
+class _TxtDraftItem {
   final String fileName;
-  final String rawContent;
+  final ReduccionParseResult parsed;
   String estrategia;
-  final ReduccionParseResult? reduccionResult;
-  bool aprobado = false;
 
-  _PendingReviewItem({
-    required this.isMarkdown,
+  _TxtDraftItem({
     required this.fileName,
-    required this.rawContent,
-    this.estrategia = '',
-    this.reduccionResult,
+    required this.parsed,
+    required this.estrategia,
   });
-
-  bool get tieneErrores =>
-      isMarkdown ? rawContent.trim().isEmpty : !(reduccionResult?.isValid ?? false);
 }
 
-/// Acción 2: Alta de informe técnico de predicción (`.md`) + archivos auxiliares `.txt`.
-/// Flujo acordado en 4 pasos:
-/// 1) Selección múltiple de archivos (`.md` + 0..N `.txt`) o pegado desde portapapeles.
-/// 2) Validación uno a uno mediante visualización y conformidad explícita de cada archivo
-///    (en `.txt` se informa el nº de líneas —incluso 0 o vacío— y se validan los 14 signos [1,X,2]).
-/// 3) Renombre y almacenamiento en `02_predicciones/` y `04_reducciones/`.
-/// 4) Transición a `prediccion_validada` y visualización inmediata en Panel 3.
+/// Acción 2: Carga simultánea (en bloque, al estilo de Post-Jornada) del informe
+/// técnico de predicción (`.md`) y los archivos auxiliares `.txt` de reducción (0..N).
 class ImportPrediccionDialog extends StatefulWidget {
   final JornadaModel jornada;
 
@@ -49,17 +35,27 @@ class ImportPrediccionDialog extends StatefulWidget {
   State<ImportPrediccionDialog> createState() => _ImportPrediccionDialogState();
 }
 
-class _ImportPrediccionDialogState extends State<ImportPrediccionDialog> {
-  final ScrollController _txtScrollController = ScrollController();
+class _ImportPrediccionDialogState extends State<ImportPrediccionDialog>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+  final ScrollController _txtListScrollCtrl = ScrollController();
 
-  List<_PendingReviewItem> _items = [];
-  int _currentIndex = 0;
-  bool _isSaving = false;
+  String? _mdFileName;
+  String? _markdownContent;
+  List<_TxtDraftItem> _txtItems = [];
   String? _globalError;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+  }
 
   @override
   void dispose() {
-    _txtScrollController.dispose();
+    _tabController.dispose();
+    _txtListScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -74,8 +70,10 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog> {
     );
     if (result == null || result.files.isEmpty) return;
 
-    final mdItems = <_PendingReviewItem>[];
-    final txtItems = <_PendingReviewItem>[];
+    String? nextMd = _markdownContent;
+    String? nextMdName = _mdFileName;
+    final nextTxts = List<_TxtDraftItem>.from(_txtItems);
+    var mdCountInSelection = 0;
 
     for (final pf in result.files) {
       final filePath = pf.path;
@@ -85,25 +83,21 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog> {
       final ext = p.extension(name).toLowerCase();
 
       if (ext == '.md') {
-        mdItems.add(
-          _PendingReviewItem(
-            isMarkdown: true,
-            fileName: name,
-            rawContent: parser.extractMarkdownBlock(content),
-          ),
-        );
+        mdCountInSelection++;
+        nextMd = parser.extractMarkdownBlock(content);
+        nextMdName = name;
       } else if (ext == '.txt') {
         final parsed = parser.validateReduccionTxt(
           fileName: name,
           content: content,
         );
-        txtItems.add(
-          _PendingReviewItem(
-            isMarkdown: false,
+        // Reemplaza si ya existía un archivo con el mismo nombre
+        nextTxts.removeWhere((t) => t.fileName == name);
+        nextTxts.add(
+          _TxtDraftItem(
             fileName: name,
-            rawContent: content,
+            parsed: parsed,
             estrategia: parsed.estrategiaSugerida,
-            reduccionResult: parsed,
           ),
         );
       }
@@ -111,26 +105,19 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog> {
 
     if (!mounted) return;
 
-    if (mdItems.isEmpty) {
+    if (mdCountInSelection > 1) {
       setState(() {
         _globalError =
-            'Debes seleccionar al menos un archivo Markdown (.md) con el informe técnico de predicción.';
-      });
-      return;
-    }
-
-    if (mdItems.length > 1) {
-      setState(() {
-        _globalError =
-            'Selecciona únicamente un archivo .md de predicción (se encontraron ${mdItems.length}).';
+            'Selecciona únicamente un archivo .md de predicción (se encontraron $mdCountInSelection).';
       });
       return;
     }
 
     setState(() {
+      _markdownContent = nextMd;
+      _mdFileName = nextMdName;
+      _txtItems = nextTxts;
       _globalError = null;
-      _items = [...mdItems, ...txtItems];
-      _currentIndex = 0;
     });
   }
 
@@ -147,65 +134,49 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog> {
     final mdContent = parser.extractMarkdownBlock(raw);
     final txtBlocks = parser.extractReduccionBlocks(raw);
 
-    final nextItems = <_PendingReviewItem>[
-      _PendingReviewItem(
-        isMarkdown: true,
-        fileName: '${widget.jornada.filePrefix}_prediccion.md (portapapeles)',
-        rawContent: mdContent,
-      ),
-      for (final block in txtBlocks)
-        () {
-          final parsed = parser.validateReduccionTxt(
-            fileName: block.suggestedName,
-            content: block.content,
-          );
-          return _PendingReviewItem(
-            isMarkdown: false,
-            fileName: block.suggestedName,
-            rawContent: block.content,
-            estrategia: parsed.estrategiaSugerida,
-            reduccionResult: parsed,
-          );
-        }(),
-    ];
+    final nextTxts = <_TxtDraftItem>[];
+    for (final block in txtBlocks) {
+      final parsed = parser.validateReduccionTxt(
+        fileName: block.suggestedName,
+        content: block.content,
+      );
+      nextTxts.add(
+        _TxtDraftItem(
+          fileName: block.suggestedName,
+          parsed: parsed,
+          estrategia: parsed.estrategiaSugerida,
+        ),
+      );
+    }
 
     setState(() {
+      _markdownContent = mdContent;
+      _mdFileName = 'Portapapeles (Markdown)';
+      _txtItems = nextTxts;
       _globalError = null;
-      _items = nextItems;
-      _currentIndex = 0;
     });
   }
 
   bool get _hasDuplicateStrategies {
     final seen = <String>{};
-    for (final item in _items) {
-      if (item.isMarkdown) continue;
+    for (final item in _txtItems) {
       final key = item.estrategia.trim().toLowerCase();
       if (key.isEmpty || !seen.add(key)) return true;
     }
     return false;
   }
 
-  bool get _allApprovedAndValid =>
-      _items.isNotEmpty &&
-      _items.any((i) => i.isMarkdown) &&
-      !_hasDuplicateStrategies &&
-      _items.every((i) => !i.tieneErrores && i.aprobado);
+  bool get _hasTxtErrors => _txtItems.any((t) => !t.parsed.isValid);
 
-  void _approveCurrentAndAdvance() {
-    final current = _items[_currentIndex];
-    if (current.tieneErrores) return;
+  bool get _canConfirm =>
+      !_isSaving &&
+      _markdownContent != null &&
+      _markdownContent!.trim().isNotEmpty &&
+      !_hasTxtErrors &&
+      !_hasDuplicateStrategies;
 
-    setState(() {
-      current.aprobado = true;
-      if (_currentIndex < _items.length - 1) {
-        _currentIndex++;
-      }
-    });
-  }
-
-  Future<void> _confirmAndSeal() async {
-    if (!_allApprovedAndValid || _isSaving) return;
+  Future<void> _confirmAndSave() async {
+    if (!_canConfirm) return;
 
     setState(() {
       _isSaving = true;
@@ -213,13 +184,11 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog> {
     });
 
     try {
-      final mdItem = _items.firstWhere((i) => i.isMarkdown);
-      final txtInputs = _items
-          .where((i) => !i.isMarkdown)
+      final txtInputs = _txtItems
           .map(
             (i) => ReduccionArchivoInput(
               estrategia: i.estrategia.trim(),
-              lineas: i.reduccionResult?.lineasValidas ?? const [],
+              lineas: i.parsed.lineasValidas,
             ),
           )
           .toList();
@@ -227,7 +196,7 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog> {
       final provider = context.read<QuiniplayaProvider>();
       final updated = await provider.confirmarPrediccionYReducciones(
         jornada: widget.jornada,
-        prediccionMarkdown: mdItem.rawContent,
+        prediccionMarkdown: _markdownContent!,
         reducciones: txtInputs,
       );
       if (!mounted) return;
@@ -245,7 +214,6 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final current = _items.isNotEmpty ? _items[_currentIndex] : null;
 
     return AlertDialog(
       title: Row(
@@ -260,7 +228,7 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog> {
                   '2. Predicción y Reducciones · ${widget.jornada.etiquetaCorta}',
                 ),
                 Text(
-                  'Validación individual archivo por archivo → 02_predicciones/ y 04_reducciones/',
+                  'Guarda en 02_predicciones/ y 04_reducciones/ · Validación simultánea',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -276,7 +244,6 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // --- SELECCIÓN MÚLTIPLE O PORTAPAPELES ---
             Wrap(
               spacing: 10,
               runSpacing: 8,
@@ -285,20 +252,38 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog> {
                 FilledButton.icon(
                   onPressed: _isSaving ? null : _pickMultipleFiles,
                   icon: const Icon(Icons.folder_open_outlined, size: 18),
-                  label: const Text('Seleccionar .md y .txt (múltiple)'),
+                  label: const Text('Seleccionar .md y .txt'),
                 ),
                 OutlinedButton.icon(
                   onPressed: _isSaving ? null : _pasteFromClipboard,
                   icon: const Icon(Icons.content_paste_go_outlined, size: 18),
                   label: const Text('Pegar desde portapapeles'),
                 ),
-                if (_items.isNotEmpty)
-                  Text(
-                    'Aprobados: ${_items.where((i) => i.aprobado).length} / ${_items.length}',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: theme.colorScheme.primary,
+                if (_mdFileName != null)
+                  Chip(
+                    avatar: const Icon(
+                      Icons.check_circle,
+                      size: 16,
+                      color: Colors.green,
                     ),
+                    label: Text(_mdFileName!),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                if (_txtItems.isNotEmpty)
+                  Chip(
+                    avatar: Icon(
+                      _hasTxtErrors || _hasDuplicateStrategies
+                          ? Icons.error_outline
+                          : Icons.check_circle,
+                      size: 16,
+                      color: _hasTxtErrors || _hasDuplicateStrategies
+                          ? Colors.red
+                          : Colors.green,
+                    ),
+                    label: Text(
+                      '${_txtItems.length} archivo(s) .txt',
+                    ),
+                    visualDensity: VisualDensity.compact,
                   ),
               ],
             ),
@@ -312,7 +297,7 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog> {
                 decoration: BoxDecoration(
                   color: Colors.red.withValues(alpha: isDark ? 0.2 : 0.12),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.red.withValues(alpha: 0.6)),
+                  border: Border.all(color: Colors.red),
                 ),
                 child: Text(_globalError!),
               ),
@@ -328,76 +313,50 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog> {
                   border: Border.all(color: Colors.amber.shade700),
                 ),
                 child: const Text(
-                  'Hay dos archivos .txt con la misma estrategia asignada. Asigna un nombre distinto a cada reducción.',
+                  'Hay dos archivos .txt con la misma estrategia asignada. Elige una estrategia distinta para cada archivo.',
                 ),
               ),
 
-            // --- BARRA DE PASOS (1 A 1) ---
-            if (_items.isNotEmpty) ...[
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (var i = 0; i < _items.length; i++)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          selected: i == _currentIndex,
-                          avatar: Icon(
-                            _items[i].tieneErrores
-                                ? Icons.error_outline
-                                : (_items[i].aprobado
-                                    ? Icons.check_circle
-                                    : Icons.pending_outlined),
-                            size: 16,
-                            color: _items[i].tieneErrores
-                                ? Colors.red
-                                : (_items[i].aprobado ? Colors.green : null),
-                          ),
-                          label: Text(
-                            _items[i].isMarkdown
-                                ? '${i + 1}. Informe (.md)'
-                                : '${i + 1}. ${_items[i].estrategia} (${_items[i].reduccionResult?.numeroLineas ?? 0} lín.)',
-                          ),
-                          onSelected: (_) => setState(() => _currentIndex = i),
-                        ),
-                      ),
-                  ],
+            TabBar(
+              controller: _tabController,
+              tabs: [
+                const Tab(
+                  icon: Icon(Icons.article_outlined, size: 18),
+                  text: 'Informe de Predicción (Markdown)',
                 ),
-              ),
-              const SizedBox(height: 10),
-            ],
+                Tab(
+                  icon: const Icon(Icons.table_rows_outlined, size: 18),
+                  text: 'Reducciones .txt (${_txtItems.length})',
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
 
-            // --- VISOR DEL ARCHIVO ACTIVO EN REVISIÓN ---
             Expanded(
-              child: current == null
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.library_books_outlined,
-                            size: 46,
-                            color: theme.colorScheme.primary
-                                .withValues(alpha: 0.6),
+              child: TabBarView(
+                controller: _tabController,
+                children: [
+                  (_markdownContent == null || _markdownContent!.trim().isEmpty)
+                      ? const Center(
+                          child: Text(
+                            'Selecciona el archivo .md del informe técnico (puedes seleccionar el .md y los .txt a la vez).',
                           ),
-                          const SizedBox(height: 10),
-                          const Text(
-                            'Selecciona el informe técnico (.md) junto con los archivos de reducción (.txt) que desees incluir.',
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Los archivos .txt admiten cualquier número de líneas (incluso 0) y se validan uno a uno.',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
+                        )
+                      : Container(
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? const Color(0xFF181A1B)
+                                : Colors.white,
+                            border: Border.all(
+                              color: theme.colorScheme.outlineVariant,
                             ),
-                            textAlign: TextAlign.center,
+                            borderRadius: BorderRadius.circular(8),
                           ),
-                        ],
-                      ),
-                    )
-                  : _buildReviewCard(context, current, isDark),
+                          child: MarkdownReportViewer(data: _markdownContent!),
+                        ),
+                  _buildTxtBatchPreview(context, isDark),
+                ],
+              ),
             ),
           ],
         ),
@@ -408,273 +367,167 @@ class _ImportPrediccionDialogState extends State<ImportPrediccionDialog> {
           child: const Text('Cancelar'),
         ),
         FilledButton.icon(
-          onPressed: _allApprovedAndValid && !_isSaving ? _confirmAndSeal : null,
+          onPressed: _canConfirm ? _confirmAndSave : null,
           icon: _isSaving
               ? const SizedBox(
                   width: 16,
                   height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Icon(Icons.verified_outlined, size: 18),
-          label: const Text('Confirmar y sellar predicción'),
+              : const Icon(Icons.check_circle_outline, size: 18),
+          label: const Text('Confirmar y guardar predicción'),
         ),
       ],
     );
   }
 
-  Widget _buildReviewCard(
-    BuildContext context,
-    _PendingReviewItem item,
-    bool isDark,
-  ) {
+  Widget _buildTxtBatchPreview(BuildContext context, bool isDark) {
     final theme = Theme.of(context);
-    final targetName = item.isMarkdown
-        ? '02_predicciones/${widget.jornada.filePrefix}_prediccion.md'
-        : '04_reducciones/${widget.jornada.filePrefix}_reduccion_${item.estrategia}.txt';
-
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
-      ),
-      child: Column(
-        children: [
-          // Cabecera de archivo actual
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest
-                  .withValues(alpha: 0.6),
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(8)),
+    if (_txtItems.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Text(
+            'No hay archivos .txt seleccionados (son opcionales).\nPuedes añadir uno o varios archivos .txt con el botón «Seleccionar .md y .txt» o confirmar solo con el informe Markdown.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
-            child: Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
+          ),
+        ),
+      );
+    }
+
+    return Scrollbar(
+      controller: _txtListScrollCtrl,
+      thumbVisibility: true,
+      child: ListView.separated(
+        controller: _txtListScrollCtrl,
+        padding: const EdgeInsets.all(6),
+        itemCount: _txtItems.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
+        itemBuilder: (context, index) {
+          final item = _txtItems[index];
+          final res = item.parsed;
+          final targetName =
+              '04_reducciones/${widget.jornada.filePrefix}_reduccion_${item.estrategia}.txt';
+
+          return Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surface,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: res.isValid
+                    ? theme.colorScheme.outlineVariant
+                    : Colors.red.withValues(alpha: 0.7),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                Row(
                   children: [
-                    Text(
-                      'Archivo ${_currentIndex + 1} de ${_items.length}: ${item.fileName}',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
+                    Icon(
+                      res.isValid
+                          ? (res.estaVacio
+                              ? Icons.warning_amber_rounded
+                              : Icons.check_circle)
+                          : Icons.error_outline,
+                      size: 18,
+                      color: res.isValid
+                          ? (res.estaVacio ? Colors.amber.shade700 : Colors.green)
+                          : Colors.red,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.fileName,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            'Destino: $targetName · ${res.numeroLineas} línea(s) de 14 signos',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    Text(
-                      'Destino final: $targetName',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
+                    const Text('Estrategia: ', style: TextStyle(fontSize: 12)),
+                    DropdownButton<String>(
+                      value: EstrategiasJobs.todas.contains(item.estrategia)
+                          ? item.estrategia
+                          : EstrategiasJobs.standar5S,
+                      isDense: true,
+                      items: [
+                        for (final est in EstrategiasJobs.todas)
+                          DropdownMenuItem(value: est, child: Text(est)),
+                      ],
+                      onChanged: (val) {
+                        if (val == null) return;
+                        setState(() => item.estrategia = val);
+                      },
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, size: 18),
+                      tooltip: 'Quitar archivo',
+                      onPressed: () {
+                        setState(() => _txtItems.removeAt(index));
+                      },
+                      visualDensity: VisualDensity.compact,
                     ),
                   ],
                 ),
-                if (!item.isMarkdown)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text(
-                        'Estrategia: ',
-                        style: TextStyle(fontSize: 12.5),
-                      ),
-                      DropdownButton<String>(
-                        value: EstrategiasJobs.todas.contains(item.estrategia)
-                            ? item.estrategia
-                            : EstrategiasJobs.standar5S,
-                        isDense: true,
-                        items: [
-                          for (final est in EstrategiasJobs.todas)
-                            DropdownMenuItem(value: est, child: Text(est)),
-                        ],
-                        onChanged: (val) {
-                          if (val == null) return;
-                          setState(() {
-                            item.estrategia = val;
-                          });
-                        },
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-          ),
-
-          // Contenido del archivo actual
-          Expanded(
-            child: item.isMarkdown
-                ? (item.rawContent.trim().isEmpty
-                    ? const Center(
-                        child: Text(
-                          'El archivo Markdown está vacío.',
-                          style: TextStyle(color: Colors.red),
-                        ),
-                      )
-                    : MarkdownReportViewer(
-                        key: ValueKey('preview_md_${item.fileName}'),
-                        data: item.rawContent,
-                      ))
-                : _buildTxtReviewBody(context, item, isDark),
-          ),
-
-          const Divider(height: 1),
-
-          // Pie de conformidad individual del archivo actual
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Row(
-              children: [
-                if (_currentIndex > 0)
-                  TextButton.icon(
-                    onPressed: () => setState(() => _currentIndex--),
-                    icon: const Icon(Icons.chevron_left, size: 18),
-                    label: const Text('Anterior'),
-                  ),
-                const Spacer(),
-                if (item.aprobado)
-                  const Chip(
-                    avatar: Icon(
-                      Icons.check_circle,
-                      color: Colors.green,
-                      size: 18,
-                    ),
-                    label: Text('Archivo conforme'),
-                  )
-                else
-                  FilledButton.tonalIcon(
-                    onPressed:
-                        item.tieneErrores ? null : _approveCurrentAndAdvance,
-                    icon: const Icon(Icons.thumb_up_alt_outlined, size: 17),
-                    label: Text(
-                      _currentIndex < _items.length - 1
-                          ? 'Dar conformidad y pasar al siguiente'
-                          : 'Dar conformidad a este archivo',
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTxtReviewBody(
-    BuildContext context,
-    _PendingReviewItem item,
-    bool isDark,
-  ) {
-    final res = item.reduccionResult!;
-    final theme = Theme.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 10,
-            runSpacing: 6,
-            children: [
-              Chip(
-                avatar: const Icon(Icons.format_list_numbered, size: 16),
-                label: Text(
-                  'Líneas de reducción detectadas: ${res.numeroLineas}',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                visualDensity: VisualDensity.compact,
-              ),
-              Chip(
-                avatar: Icon(
-                  res.isValid ? Icons.check_circle_outline : Icons.error_outline,
-                  size: 16,
-                  color: res.isValid ? Colors.green : Colors.red,
-                ),
-                label: Text(
-                  res.isValid
-                      ? 'Validación 14 signos [1, X, 2]: Correcta'
-                      : '${res.errors.length} error(es) de formato',
-                ),
-                visualDensity: VisualDensity.compact,
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-
-          if (res.errors.isNotEmpty)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.red.withValues(alpha: isDark ? 0.2 : 0.12),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.red.withValues(alpha: 0.6)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final err in res.errors.take(6))
-                    Text('• $err', style: const TextStyle(fontSize: 12)),
-                  if (res.errors.length > 6)
-                    Text('... y ${res.errors.length - 6} errores más.'),
-                ],
-              ),
-            ),
-
-          if (res.warnings.isNotEmpty)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.amber.withValues(alpha: isDark ? 0.2 : 0.14),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.amber.shade700),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+                if (res.warnings.isNotEmpty) ...[
+                  const SizedBox(height: 6),
                   for (final w in res.warnings)
-                    Text('• $w', style: const TextStyle(fontSize: 12.5)),
-                ],
-              ),
-            ),
-
-          Expanded(
-            child: res.estaVacio
-                ? Center(
-                    child: Text(
-                      'Archivo vacío (0 líneas). Pulsa «Dar conformidad» si deseas archivarlo así.',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                    Text(
+                      'Aviso: $w',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark
+                            ? Colors.amber.shade200
+                            : Colors.amber.shade900,
                       ),
                     ),
-                  )
-                : Scrollbar(
-                    controller: _txtScrollController,
-                    thumbVisibility: true,
-                    child: ListView.builder(
-                      controller: _txtScrollController,
-                      itemCount: res.lineasValidas.length,
-                      itemBuilder: (context, idx) {
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 2),
-                          child: Text(
-                            '${(idx + 1).toString().padLeft(3, '0')}:  ${res.lineasValidas[idx].split('').join(' ')}',
-                            style: const TextStyle(
-                              fontFamily: 'Consolas',
-                              fontSize: 13,
-                            ),
-                          ),
-                        );
-                      },
+                ],
+                if (res.errors.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  for (final err in res.errors.take(4))
+                    Text(
+                      '• $err',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.red.shade200 : Colors.red.shade800,
+                      ),
                     ),
+                  if (res.errors.length > 4)
+                    Text(
+                      '... y ${res.errors.length - 4} errores más.',
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                ] else if (res.lineasValidas.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Muestra: ${res.lineasValidas.take(3).join('  |  ')}'
+                    '${res.lineasValidas.length > 3 ? '  ...' : ''}',
+                    style: const TextStyle(
+                      fontFamily: 'Consolas',
+                      fontSize: 12,
+                    ),
+                    overflow: TextOverflow.ellipsis,
                   ),
-          ),
-        ],
+                ],
+              ],
+            ),
+          );
+        },
       ),
     );
   }

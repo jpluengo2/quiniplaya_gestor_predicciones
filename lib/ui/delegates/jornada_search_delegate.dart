@@ -57,7 +57,7 @@ class JornadaSearchDelegate extends SearchDelegate<JornadaModel?> {
 
     for (final j in jornadas) {
       if (q.isEmpty) {
-        matches.add((jornada: j, motivo: '${j.fechas} · ${j.estado.label}'));
+        matches.add((jornada: j, motivo: j.fechas.isNotEmpty ? j.fechas : j.temporada));
         continue;
       }
 
@@ -115,10 +115,6 @@ class JornadaSearchDelegate extends SearchDelegate<JornadaModel?> {
           ),
           title: Text('Jornada ${j.numeroJornada} (${j.temporada})'),
           subtitle: Text(item.motivo),
-          trailing: Text(
-            j.estado.label,
-            style: Theme.of(context).textTheme.labelSmall,
-          ),
           onTap: () => close(context, j),
         );
       },

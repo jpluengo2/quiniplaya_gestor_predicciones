@@ -1,0 +1,36 @@
+name: quiniplaya_gestor_predicciones
+description: "La Quiniplaya: Gestor y visualizador de predicciones quinielísticas SELAE para Windows Desktop."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # --- UI Y MARKDOWN ---
+  cupertino_icons: ^1.0.8
+  flutter_markdown: ^0.7.1
+  markdown: ^7.3.0
+  multi_split_view: ^3.6.1
+
+  # --- ESTADO Y PERSISTENCIA ---
+  provider: ^6.1.1
+  shared_preferences: ^2.2.2
+
+  # --- ARCHIVOS Y LOCALIZACIÓN ---
+  file_picker: ^8.1.2
+  path: ^1.9.0
+  intl: 0.20.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

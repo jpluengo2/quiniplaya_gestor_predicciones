@@ -1,0 +1,25 @@
+{
+  "temporada": "2026-27",
+  "numeroJornada": 31,
+  "estrategia": "Oficial",
+  "sistema": "5S-7D-2T",
+  "totalApuestas": 96,
+  "inversionEuros": 72.00,
+  "pronosticos": [
+    { "orden": 1, "signos": "1" },
+    { "orden": 2, "signos": "1X" },
+    { "orden": 3, "signos": "X2" },
+    { "orden": 4, "signos": "1" },
+    { "orden": 5, "signos": "1X" },
+    { "orden": 6, "signos": "1X2" },
+    { "orden": 7, "signos": "1X" },
+    { "orden": 8, "signos": "2" },
+    { "orden": 9, "signos": "1" },
+    { "orden": 10, "signos": "1" },
+    { "orden": 11, "signos": "X2" },
+    { "orden": 12, "signos": "1X2" },
+    { "orden": 13, "signos": "1X" },
+    { "orden": 14, "signos": "1X" }
+  ],
+  "pleno15": "1-1"
+}

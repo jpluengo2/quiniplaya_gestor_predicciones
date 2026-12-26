@@ -1,4 +1,4 @@
-# Reglas Permanentes de Arquitectura — «La Quiniplaya: Gestor de Predicciones»
+# Reglas Permanentes de Arquitectura — «La Quiniplaya: Gestor de Predicciones» (v2.0.0)
 
 1. **Separación de plataformas:**
    - **Raíz del repositorio (`lib/`, `windows/`):** Gestor principal exclusivamente para **Windows Desktop (x64)**. No añadir dependencias de Firebase, Web ni plugins móviles innecesarios en el `pubspec.yaml` raíz.
@@ -12,14 +12,18 @@
    - Reutilizar el patrón `PanelCard` con zoom lógico (`50%` a `250%` vía `MediaQuery` + `TextScaler`) y controles de columna (**Minimizar**, **Restaurar**, **Maximizar**).
    - Mantener `ThemeMode` global en `QuiniplayaProvider` persistido en `SharedPreferences`, `MyCustomScrollBehavior` (ratón + táctil) e `initializeDateFormatting('es_ES')` en `main()`.
    - Mostrar el estado de la jornada únicamente en la barra superior de título; suprimir menciones de estados internos en los 4 paneles y diálogos.
-5. **Control interno de 3 fases y repositorio en 5 carpetas:**
-   - Control interno estricto: alta de jornada → carga de predicción y reducciones → carga de resultados y auditoría.
-   - Bloquear segundas subidas tras sellar una fase; la corrección de errores graves sellados se realiza mediante `Operaciones → Borrar jornada seleccionada` (limpieza atómica en las 5 carpetas).
-   - Estructura común `repositorio_quiniplaya/` con:
+   - Panel 1 mantiene su estética limpia mostrando el **ROI de `Oficial`** tras Fase 3; la cabecera económica de Panel 4 y del PDF de Auditoría muestran igualmente los datos específicos de **`Oficial`**.
+5. **Máquina de 3 fases obligatorias, estrategia `Oficial` y repositorio cronológico en 6 carpetas:**
+   - Máquina lineal estricta: `Fase 1: Predicción` → `Fase 2: Sellada (Oficial)` → `Fase 3: Cerrada / Auditada`. Prohibido transicionar de Fase 1 a Fase 3 sin haber validado y sellado previamente la Fase 2.
+   - Bloquear segundas subidas tras sellar una fase; la corrección de errores graves sellados se realiza mediante `Operaciones → Borrar jornada seleccionada` (limpieza atómica en las 6 carpetas).
+   - Estructura cronológica `repositorio_quiniplaya/`:
      - `01_jornadas/` (`JXX_<temporada>_jornada.json`)
      - `02_predicciones/` (`JXX_<temporada>_prediccion.md`)
-     - `03_resultados/` (`JXX_<temporada>_resultados.json`)
-     - `04_reducciones/` (`JXX_<temporada>_reduccion_<estrategia>.txt`)
-     - `05_auditoria/` (`JXX_<temporada>_auditoria.md`)
-   - Los archivos `.txt` de reducción validan estrictamente los 14 signos `[1, X, 2]` por línea no vacía, admitiendo cualquier número de líneas (incluso `0`, avisando si está vacío). En el PDF descargable de Predicción no se incluyen los archivos `.txt`.
+     - `03_reducciones/` (`JXX_<temporada>_reduccion_<estrategia>.txt` teóricos de Fase 1)
+     - `04_oficial/` (`JXX_<temporada>_oficial.json` y `JXX_<temporada>_reduccion_Oficial.txt`; nunca `.md`)
+     - `05_resultados/` (`JXX_<temporada>_resultados.json`)
+     - `06_auditoria/` (`JXX_<temporada>_auditoria.md`)
+   - En Fase 1, los 3 archivos `.txt` teóricos validan 14 signos `[1, X, 2]` en mayúsculas por línea (> 0 líneas), informando del total de apuestas y coste sin lanzar advertencias por diferir de 96/144. En Fase 2, `reduccion_Oficial.txt` exige además `lineas.length == totalApuestas`, `inversionEuros == totalApuestas * 0.75` (±0,01 €) y coherencia signo a signo contra `oficial.json`.
+   - En Fase 3, `AuditoriaTxtService` cruza localmente los **4 archivos `.txt`** (`Standar-5S`, `Standar-6S`, `Alternativa` y **`Oficial`**) frente a los 14 resultados reales.
+   - En el PDF descargable de Predicción no se incluyen los archivos `.txt`.
 6. **Documentación técnica:** Mantener la documentación técnica del proyecto centralizada en `/docs/`.

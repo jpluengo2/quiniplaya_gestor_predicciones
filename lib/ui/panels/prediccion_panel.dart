@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../config/app_theme.dart';
@@ -9,7 +10,7 @@ import '../../services/local_storage_service.dart';
 import '../widgets/markdown_report_viewer.dart';
 
 /// Panel 3: Informe técnico de Predicción e Inferencia (Markdown GFM sobre fondo blanco)
-/// más bandeja de acceso a los archivos auxiliares `.txt` de reducción.
+/// más bandeja inferior de archivos `.txt` de reducción (`03_reducciones/` + `04_oficial/`).
 class PrediccionPanel extends StatelessWidget {
   const PrediccionPanel({super.key});
 
@@ -39,6 +40,7 @@ class PrediccionPanel extends StatelessWidget {
       (p) => p.reduccionesActuales,
     );
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
 
     if (jornada == null) {
       return Center(
@@ -81,7 +83,7 @@ class PrediccionPanel extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                'Carga el informe técnico en Markdown junto con los archivos auxiliares .txt desde el menú superior «Operaciones».',
+                'Carga la Fase 1 (JSON, informe Markdown y reducciones .txt) desde el menú superior «Operaciones».',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -110,16 +112,16 @@ class PrediccionPanel extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
+              Wrap(
+                spacing: 6,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   const Icon(Icons.description_outlined, size: 16),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'Reducciones adjuntas (${reducciones.length})',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+                  Text(
+                    'Reducciones adjuntas (${reducciones.length})',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
                   TextButton.icon(
@@ -129,11 +131,24 @@ class PrediccionPanel extends StatelessWidget {
                           LocalStorageService.dirReducciones,
                         ),
                     icon: const Icon(Icons.folder_open_outlined, size: 15),
-                    label: const Text('04_reducciones'),
+                    label: const Text('03_reducciones'),
                     style: TextButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                     ),
                   ),
+                  if (jornada.tieneOficial)
+                    TextButton.icon(
+                      onPressed: () => context
+                          .read<QuiniplayaProvider>()
+                          .openFolderInExplorer(
+                            LocalStorageService.dirOficial,
+                          ),
+                      icon: const Icon(Icons.verified_outlined, size: 15),
+                      label: const Text('04_oficial'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
                 ],
               ),
               if (reducciones.isEmpty)
@@ -153,14 +168,41 @@ class PrediccionPanel extends StatelessWidget {
                   children: [
                     for (final red in reducciones)
                       ActionChip(
+                        backgroundColor: red.esOficial
+                            ? (isDark
+                                ? const Color(0xFF0C4A6E)
+                                : const Color(0xFFE0F2FE))
+                            : null,
+                        side: red.esOficial
+                            ? BorderSide(
+                                color: isDark
+                                    ? const Color(0xFF38BDF8)
+                                    : const Color(0xFF0284C7),
+                              )
+                            : null,
                         avatar: Icon(
-                          red.estaVacio
-                              ? Icons.warning_amber_outlined
-                              : Icons.table_rows_outlined,
+                          red.esOficial
+                              ? Icons.verified_outlined
+                              : (red.estaVacio
+                                  ? Icons.warning_amber_outlined
+                                  : Icons.table_rows_outlined),
                           size: 16,
+                          color: red.esOficial
+                              ? (isDark
+                                  ? const Color(0xFF7DD3FC)
+                                  : const Color(0xFF0369A1))
+                              : null,
                         ),
                         label: Text(
-                          '${red.estrategia} (${red.numeroApuestas} ${red.numeroApuestas == 1 ? 'línea' : 'líneas'})',
+                          '${red.estrategia} (${red.numeroApuestas} ap.)',
+                          style: red.esOficial
+                              ? TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: isDark
+                                      ? const Color(0xFFE0F2FE)
+                                      : const Color(0xFF0369A1),
+                                )
+                              : null,
                         ),
                         tooltip: 'Ver columnas de ${red.nombreArchivo}',
                         onPressed: () => _showReduccionViewer(context, red),
@@ -198,11 +240,18 @@ class _ReduccionViewerDialogState extends State<_ReduccionViewerDialog> {
   Widget build(BuildContext context) {
     final red = widget.reduccion;
     final theme = Theme.of(context);
+    final euroFmt = NumberFormat.currency(
+      locale: 'es_ES',
+      symbol: '€',
+      decimalDigits: 2,
+    );
 
     return AlertDialog(
       title: Row(
         children: [
-          const Icon(Icons.table_rows_outlined),
+          Icon(
+            red.esOficial ? Icons.verified_outlined : Icons.table_rows_outlined,
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -215,7 +264,7 @@ class _ReduccionViewerDialogState extends State<_ReduccionViewerDialog> {
                   ),
                 ),
                 Text(
-                  '${red.nombreArchivo} · ${red.numeroApuestas} apuestas',
+                  '${red.nombreArchivo} · ${red.numeroApuestas} apuestas · ${euroFmt.format(red.costeEstimadoEuros)}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),

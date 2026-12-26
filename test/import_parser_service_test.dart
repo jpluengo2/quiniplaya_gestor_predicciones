@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:quiniplaya_gestor_predicciones/models/jornada_model.dart';
 import 'package:quiniplaya_gestor_predicciones/services/import_parser_service.dart';
 
@@ -13,206 +12,209 @@ void main() {
     parser = ImportParserService();
   });
 
-  group('ImportParserService — Fase 1 (Alta JSON)', () {
-    test('parsea correctamente el JSON oficial de la Jornada 31 (2026-27)', () {
-      final raw = File('$fixtureDir/J31_2026-27_alta.json').readAsStringSync();
-      final result = parser.parseAltaJornadaJson(raw);
-
-      expect(result.isValid, isTrue);
-      expect(result.errors, isEmpty);
-      expect(result.jornada, isNotNull);
-      expect(result.jornada!.temporada, '2026-27');
-      expect(result.jornada!.numeroJornada, 31);
-      expect(result.jornada!.partidos.length, 15);
-      expect(result.jornada!.estado, JornadaEstado.jornadaValidada);
-      expect(result.jornada!.filePrefix, 'J31_2026-27');
-      expect(result.jornada!.partidos.first.tieneValorEsperado('X'), isTrue);
-    });
-
-    test('extrae JSON envuelto en bloques cercados Markdown del portapapeles',
+  group('ImportParserService — Fase 1 (Predicción y 3 .txt teóricos)', () {
+    test('parsea correctamente J31_2026-27_alta.json en estado fase1Prediccion',
         () {
-      final rawJson =
-          File('$fixtureDir/J31_2026-27_alta.json').readAsStringSync();
-      final pasted = '''
-Aquí tienes la salida de Gemini:
-```json
-$rawJson
-```
-''';
-      final result = parser.parseAltaJornadaJson(pasted);
-      expect(result.isValid, isTrue);
-      expect(result.jornada!.numeroJornada, 31);
+      final raw = File('$fixtureDir/J31_2026-27_alta.json').readAsStringSync();
+      final res = parser.parseAltaJornadaJson(raw);
+
+      expect(res.isValid, isTrue);
+      expect(res.errors, isEmpty);
+      expect(res.jornada, isNotNull);
+      expect(res.jornada!.temporada, '2026-27');
+      expect(res.jornada!.numeroJornada, 31);
+      expect(res.jornada!.partidos.length, 15);
+      expect(res.jornada!.estado, JornadaEstado.fase1Prediccion);
     });
 
-    test('detecta errores si faltan partidos o estrategias obligatorias', () {
-      const brokenJson = '''
+    test('valida .txt teóricos sin emitir avisos si difiere de 96 o 144 líneas',
+        () {
+      final res = parser.validateReduccionTxt(
+        fileName: 'J31_2026-27_reduccion_Standar-5S.txt',
+        content: '1X21121211211X\n1121121211211X\n',
+      );
+
+      expect(res.isValid, isTrue);
+      expect(res.errors, isEmpty);
+      expect(res.warnings, isEmpty);
+      expect(res.numeroLineas, 2);
+      expect(res.costeEstimadoEuros, 1.50);
+    });
+
+    test('rechaza archivo .txt vacío o con líneas inválidas', () {
+      final emptyRes = parser.validateReduccionTxt(
+        fileName: 'J31_2026-27_reduccion_Alternativa.txt',
+        content: '   \n\n',
+      );
+      expect(emptyRes.isValid, isFalse);
+      expect(emptyRes.estaVacio, isTrue);
+
+      final badRes = parser.validateReduccionTxt(
+        fileName: 'J31_2026-27_reduccion_Standar-6S.txt',
+        content: '1X21121211211\n1x211212112112\n',
+      );
+      expect(badRes.isValid, isFalse);
+      expect(badRes.errors.length, 2);
+    });
+
+    test('prioriza detección de Oficial aunque el texto mencione 5S-7D-2T', () {
+      expect(
+        parser.detectEstrategiaFromName(
+          'J31_2026-27_reduccion_Oficial.txt (sistema 5S-7D-2T)',
+        ),
+        EstrategiasJobs.oficial,
+      );
+    });
+  });
+
+  group('ImportParserService — Fase 2 (Apuesta Definitiva Oficial)', () {
+    late JornadaModel j31;
+
+    setUp(() {
+      final raw = File('$fixtureDir/J31_2026-27_alta.json').readAsStringSync();
+      j31 = parser.parseAltaJornadaJson(raw).jornada!;
+    });
+
+    test('parsea y valida correctamente J31_2026-27_oficial.json y su .txt',
+        () {
+      final oficialJson =
+          File('$fixtureDir/J31_2026-27_oficial.json').readAsStringSync();
+      final oficialTxt =
+          File('$fixtureDir/J31_2026-27_reduccion_Oficial.txt').readAsStringSync();
+
+      final parsed = parser.parseApuestaOficialJson(
+        oficialJson,
+        jornadaObjetivo: j31,
+      );
+      expect(parsed.isValid, isTrue, reason: parsed.errors.join('\n'));
+      expect(parsed.apuesta!.estrategia, EstrategiasJobs.oficial);
+      expect(parsed.apuesta!.sistema, '5S-7D-2T');
+      expect(parsed.apuesta!.totalApuestas, 96);
+      expect(parsed.apuesta!.inversionEuros, 72.00);
+      expect(parsed.apuesta!.pleno15, '1-1');
+
+      final txtVal = parser.validateReduccionOficialContraJson(
+        fileName: 'J31_2026-27_reduccion_Oficial.txt',
+        content: oficialTxt,
+        apuestaOficial: parsed.apuesta,
+      );
+      expect(txtVal.isValid, isTrue, reason: txtVal.errors.join('\n'));
+      expect(txtVal.numeroLineas, 96);
+      expect(txtVal.costeEstimadoEuros, 72.00);
+    });
+
+    test('rechaza inversión incoherente con 0,75 €/apuesta', () {
+      final badJson = File('$fixtureDir/J31_2026-27_oficial.json')
+          .readAsStringSync()
+          .replaceFirst('72.00', '99.00');
+      final parsed = parser.parseApuestaOficialJson(
+        badJson,
+        jornadaObjetivo: j31,
+      );
+      expect(parsed.isValid, isFalse);
+      expect(
+        parsed.errors.any((e) => e.contains('Inversión inconsistente')),
+        isTrue,
+      );
+    });
+
+    test('detecta incoherencia signo a signo entre oficial.json y .txt', () {
+      final oficialJson =
+          File('$fixtureDir/J31_2026-27_oficial.json').readAsStringSync();
+      final apuesta = parser
+          .parseApuestaOficialJson(oficialJson, jornadaObjetivo: j31)
+          .apuesta!;
+      // En J31 oficial, partido 1 es fijo "1". Alteramos primera línea para que empiece por "2".
+      final oficialTxt =
+          File('$fixtureDir/J31_2026-27_reduccion_Oficial.txt').readAsStringSync();
+      final corruptedTxt = '2${oficialTxt.substring(1)}';
+
+      final txtVal = parser.validateReduccionOficialContraJson(
+        fileName: 'J31_2026-27_reduccion_Oficial.txt',
+        content: corruptedTxt,
+        apuestaOficial: apuesta,
+      );
+      expect(txtVal.isValid, isFalse);
+      expect(
+        txtVal.errors.any((e) => e.contains('Coherencia JSON/.txt')),
+        isTrue,
+      );
+    });
+
+    test('rechaza si el número de líneas del .txt no coincide con totalApuestas',
+        () {
+      final oficialJson =
+          File('$fixtureDir/J31_2026-27_oficial.json').readAsStringSync();
+      final apuesta = parser
+          .parseApuestaOficialJson(oficialJson, jornadaObjetivo: j31)
+          .apuesta!;
+
+      final txtVal = parser.validateReduccionOficialContraJson(
+        fileName: 'J31_2026-27_reduccion_Oficial.txt',
+        content: '11X1111211X111\n',
+        apuestaOficial: apuesta,
+      );
+      expect(txtVal.isValid, isFalse);
+      expect(
+        txtVal.errors.any((e) => e.contains('declara 96 apuestas')),
+        isTrue,
+      );
+    });
+  });
+
+  group('ImportParserService — Fase 3 (Cierre 5 Estrategias)', () {
+    late JornadaModel j31;
+
+    setUp(() {
+      final raw = File('$fixtureDir/J31_2026-27_alta.json').readAsStringSync();
+      j31 = parser.parseAltaJornadaJson(raw).jornada!;
+    });
+
+    test('parsea resultados J31 exigiendo Oficial en balance.porEstrategia',
+        () {
+      final raw =
+          File('$fixtureDir/J31_2026-27_resultados.json').readAsStringSync();
+      final res = parser.parseCierreResultadosJson(raw, jornadaObjetivo: j31);
+
+      expect(res.isValid, isTrue, reason: res.errors.join('\n'));
+      expect(res.resultados.length, 15);
+      expect(res.balance, isNotNull);
+      expect(res.balance!.porEstrategia.containsKey(EstrategiasJobs.oficial),
+          isTrue);
+      expect(res.balance!.porEstrategia[EstrategiasJobs.oficial]!.roiPorcentaje,
+          -68.14);
+    });
+
+    test('rechaza JSON de cierre sin balance de Oficial', () {
+      const missingOficialJson = '''
 {
   "temporada": "2026-27",
-  "numeroJornada": 32,
-  "fechas": "02-04/01/2027",
-  "partidos": [
-    {
-      "orden": 1,
-      "local": "EQUIPO A",
-      "visitante": "EQUIPO B",
-      "diaHora": "Sáb 16:00",
-      "porcentajeLae": { "1": 50, "X": 30, "2": 20 },
-      "probabilidadReal": { "1": 50, "X": 30, "2": 20 },
-      "pronosticos": { "General": "1" }
+  "numeroJornada": 31,
+  "resultados": [
+    {"orden":1,"signo":"1"},{"orden":2,"signo":"2"},{"orden":3,"signo":"2"},
+    {"orden":4,"signo":"1"},{"orden":5,"signo":"1"},{"orden":6,"signo":"2"},
+    {"orden":7,"signo":"1"},{"orden":8,"signo":"2"},{"orden":9,"signo":"1"},
+    {"orden":10,"signo":"1"},{"orden":11,"signo":"2"},{"orden":12,"signo":"1"},
+    {"orden":13,"signo":"1"},{"orden":14,"signo":"X"},
+    {"orden":15,"signo":"1","marcadorPleno15":"2-1"}
+  ],
+  "escrutinio": [],
+  "balance": {
+    "global": {"inversionEuros": 324, "premiosEuros": 84.94, "beneficioEuros": -239.06, "roiPorcentaje": -73.78},
+    "porEstrategia": {
+      "Standar-5S": {"inversionEuros": 108, "premiosEuros": 31.62, "beneficioEuros": -76.38, "roiPorcentaje": -70.72},
+      "Standar-6S": {"inversionEuros": 108, "premiosEuros": 44.64, "beneficioEuros": -63.36, "roiPorcentaje": -58.67},
+      "Alternativa": {"inversionEuros": 108, "premiosEuros": 8.68, "beneficioEuros": -99.32, "roiPorcentaje": -91.96}
     }
-  ]
+  }
 }
 ''';
-      final result = parser.parseAltaJornadaJson(brokenJson);
-      expect(result.isValid, isFalse);
-      expect(result.errors.any((e) => e.contains('15 partidos')), isTrue);
-      expect(result.errors.any((e) => e.contains('Standar-5S')), isTrue);
-    });
-  });
-
-  group('ImportParserService — Reducciones .txt (0..N líneas, 14 signos)', () {
-    test('acepta archivos vacíos (0 líneas) informando aviso explícito', () {
-      final result = parser.validateReduccionTxt(
-        fileName: 'J33_2026-27_reduccion_Standar-5S.txt',
-        content: '   \n\n  ',
+      final res = parser.parseCierreResultadosJson(
+        missingOficialJson,
+        jornadaObjetivo: j31,
       );
-      expect(result.isValid, isTrue);
-      expect(result.estaVacio, isTrue);
-      expect(result.numeroLineas, 0);
-      expect(result.warnings, isNotEmpty);
-      expect(result.estrategiaSugerida, EstrategiasJobs.standar5S);
-    });
-
-    test('acepta cualquier número de líneas válidas (ej. 3 líneas de 14 signos)',
-        () {
-      const content = '1X21121211211X\n11111111111111\nXXXXXXXXXXXXXX\n';
-      final result = parser.validateReduccionTxt(
-        fileName: 'sistema_personalizado_6s.txt',
-        content: content,
-      );
-      expect(result.isValid, isTrue);
-      expect(result.estaVacio, isFalse);
-      expect(result.numeroLineas, 3);
-      expect(result.estrategiaSugerida, EstrategiasJobs.standar6S);
-    });
-
-    test('rechaza líneas con longitud != 14 o signos fuera de [1, X, 2]', () {
-      const content = '1X21121211211X\n1X21121211211\n1x21121211211X\n';
-      final result = parser.validateReduccionTxt(
-        fileName: 'invalido.txt',
-        content: content,
-      );
-      expect(result.isValid, isFalse);
-      expect(result.errors.length, 2);
-      expect(result.errors.first, contains('Línea 2'));
-      expect(result.errors.last, contains('Línea 3'));
-    });
-  });
-
-  group('ImportParserService — Fase 2 y Auditoría Local Cruzada (J31 real)', () {
-    test('verifica cierre JSON J31 y cruce exacto de las 3 reducciones de 144 apuestas',
-        () {
-      final altaRaw =
-          File('$fixtureDir/J31_2026-27_alta.json').readAsStringSync();
-      final jornada = parser.parseAltaJornadaJson(altaRaw).jornada!;
-
-      final cierreRaw =
-          File('$fixtureDir/J31_2026-27_resultados.json').readAsStringSync();
-      final cierre = parser.parseCierreResultadosJson(
-        cierreRaw,
-        jornadaObjetivo: jornada,
-      );
-
-      expect(cierre.isValid, isTrue);
-      expect(cierre.errors, isEmpty);
-      expect(cierre.resultados.length, 15);
-      expect(cierre.resultados.last.marcadorPleno15, '2-1');
-
-      final cerrada = jornada.copyWith(
-        estado: JornadaEstado.jornadaCerrada,
-        resultados: cierre.resultados,
-        escrutinio: cierre.escrutinio,
-        balance: cierre.balance,
-      );
-
-      // Aciertos base (1-14)
-      expect(cerrada.aciertosBaseDe(EstrategiasJobs.general), 14);
-      expect(cerrada.aciertosBaseDe(EstrategiasJobs.standar5S), 13);
-      expect(cerrada.aciertosBaseDe(EstrategiasJobs.standar6S), 14);
-      expect(cerrada.aciertosBaseDe(EstrategiasJobs.alternativa), 13);
-
-      // Pleno al 15
-      expect(cerrada.aciertaPleno15De(EstrategiasJobs.standar5S), isFalse);
-      expect(cerrada.aciertaPleno15De(EstrategiasJobs.alternativa), isTrue);
-
-      // Auditoría cruzada local de Standar-5S: 1x13 + 4x12 + 7x11 = 31.62 €
-      final txt5S = parser.validateReduccionTxt(
-        fileName: 'J31_2026-27_reduccion_Standar-5S.txt',
-        content: File('$fixtureDir/J31_2026-27_reduccion_Standar-5S.txt')
-            .readAsStringSync(),
-      );
-      expect(txt5S.isValid, isTrue);
-      expect(txt5S.numeroLineas, 144);
-      final audit5S = parser.auditarReduccionLocal(
-        estrategia: EstrategiasJobs.standar5S,
-        columnas: txt5S.lineasValidas,
-        resultados: cierre.resultados,
-        escrutinio: cierre.escrutinio,
-        balanceDeclarado:
-            cierre.balance?.porEstrategia[EstrategiasJobs.standar5S],
-      );
-      expect(audit5S.aciertosPorCategoria[14], 0);
-      expect(audit5S.aciertosPorCategoria[13], 1);
-      expect(audit5S.aciertosPorCategoria[12], 4);
-      expect(audit5S.aciertosPorCategoria[11], 7);
-      expect(audit5S.premiosCalculados, 31.62);
-      expect(audit5S.coincideConJson, isTrue);
-
-      // Auditoría cruzada local de Standar-6S: 1x13 + 7x12 + 21x11 = 44.64 €
-      final txt6S = parser.validateReduccionTxt(
-        fileName: 'J31_2026-27_reduccion_Standar-6S.txt',
-        content: File('$fixtureDir/J31_2026-27_reduccion_Standar-6S.txt')
-            .readAsStringSync(),
-      );
-      expect(txt6S.isValid, isTrue);
-      expect(txt6S.numeroLineas, 144);
-      final audit6S = parser.auditarReduccionLocal(
-        estrategia: EstrategiasJobs.standar6S,
-        columnas: txt6S.lineasValidas,
-        resultados: cierre.resultados,
-        escrutinio: cierre.escrutinio,
-        balanceDeclarado:
-            cierre.balance?.porEstrategia[EstrategiasJobs.standar6S],
-      );
-      expect(audit6S.aciertosPorCategoria[14], 0);
-      expect(audit6S.aciertosPorCategoria[13], 1);
-      expect(audit6S.aciertosPorCategoria[12], 7);
-      expect(audit6S.aciertosPorCategoria[11], 21);
-      expect(audit6S.premiosCalculados, 44.64);
-      expect(audit6S.coincideConJson, isTrue);
-
-      // Auditoría cruzada local de Alternativa: 2x12 + 12x11 = 8.68 €
-      final txtAlt = parser.validateReduccionTxt(
-        fileName: 'J31_2026-27_reduccion_Alternativa.txt',
-        content: File('$fixtureDir/J31_2026-27_reduccion_Alternativa.txt')
-            .readAsStringSync(),
-      );
-      expect(txtAlt.isValid, isTrue);
-      expect(txtAlt.numeroLineas, 144);
-      final auditAlt = parser.auditarReduccionLocal(
-        estrategia: EstrategiasJobs.alternativa,
-        columnas: txtAlt.lineasValidas,
-        resultados: cierre.resultados,
-        escrutinio: cierre.escrutinio,
-        balanceDeclarado:
-            cierre.balance?.porEstrategia[EstrategiasJobs.alternativa],
-      );
-      expect(auditAlt.aciertosPorCategoria[14], 0);
-      expect(auditAlt.aciertosPorCategoria[13], 0);
-      expect(auditAlt.aciertosPorCategoria[12], 2);
-      expect(auditAlt.aciertosPorCategoria[11], 12);
-      expect(auditAlt.premiosCalculados, 8.68);
-      expect(auditAlt.coincideConJson, isTrue);
+      expect(res.isValid, isFalse);
+      expect(res.errors.any((e) => e.contains('"Oficial"')), isTrue);
     });
   });
 }

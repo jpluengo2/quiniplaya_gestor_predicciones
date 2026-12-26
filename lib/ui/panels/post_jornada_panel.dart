@@ -7,16 +7,15 @@ import 'package:provider/provider.dart';
 import '../../config/app_theme.dart';
 import '../../models/jornada_model.dart';
 import '../../providers/quiniplaya_provider.dart';
-import '../../services/import_parser_service.dart';
+import '../../services/auditoria_txt_service.dart';
 import '../widgets/custom_pre_builder.dart';
 import '../widgets/quiniela_boleto_grid.dart';
 
-/// Panel 4: Auditoría Post-Jornada.
-/// - Línea superior de datos económicos (Inversión, Premios, Beneficio, ROI Global).
-/// - Sección desplegable de Auditoría Cruzada Local (.txt vs. resultados).
-/// - Sección 1 («Validación de Estrategias frente al Resultado Real») presentada con
-///   el nuevo diseño visual `QuinielaBoletoGrid` + columna separada de goles/marcador.
-/// - Resto del informe Markdown de auditoría (Secciones 2 y 3) debajo.
+/// Panel 4: Auditoría Post-Jornada (5 Estrategias).
+/// - Franja superior económica específica de la apuesta sellada «Oficial» (Inversión, Premios, Beneficio, ROI Oficial).
+/// - Sección desplegable de Auditoría Cruzada Local (.txt vs. resultados) para las 4 estrategias reducidas (3 teóricas + Oficial).
+/// - Sección 1 («Validación de las 5 Estrategias frente al Resultado Real») con `QuinielaBoletoGrid` + columna de goles.
+/// - Resto del informe Markdown de auditoría debajo.
 class PostJornadaPanel extends StatefulWidget {
   const PostJornadaPanel({super.key});
 
@@ -94,9 +93,9 @@ class _PostJornadaPanelState extends State<PostJornadaPanel> {
               ),
               const SizedBox(height: 6),
               Text(
-                jornada.estado == JornadaEstado.jornadaValidada
-                    ? 'Primero debes cargar el informe de predicción y reducciones desde el menú Operaciones.'
-                    : 'Cuando se publiquen los resultados oficiales y el escrutinio SELAE, importa el JSON de resultados y el informe de auditoría desde el menú Operaciones. Mientras tanto puedes minimizar este panel.',
+                jornada.estado == JornadaEstado.fase1Prediccion
+                    ? 'Primero debes sellar la apuesta definitiva «Oficial» (Fase 2) desde el menú Operaciones.'
+                    : 'Cuando se publiquen los resultados oficiales y el escrutinio SELAE, importa la Fase 3 desde el menú Operaciones. Mientras tanto puedes minimizar este panel.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -121,11 +120,12 @@ class _PostJornadaPanelState extends State<PostJornadaPanel> {
 
     final bodyColor = isDark ? Colors.grey.shade200 : Colors.black87;
     final titleColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    final balanceOficial = jornada.balanceOficial;
 
     return Column(
       children: [
-        if (jornada.balance != null)
-          _buildBalanceHeader(context, jornada.balance!, euroFmt, isDark),
+        if (balanceOficial != null)
+          _buildBalanceHeader(context, balanceOficial, euroFmt, isDark),
         if (auditoriaCruzada.isNotEmpty)
           _buildCrossAuditExpansion(context, auditoriaCruzada, euroFmt, isDark),
         const Divider(height: 1),
@@ -140,7 +140,7 @@ class _PostJornadaPanelState extends State<PostJornadaPanel> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '1. Validación de Estrategias frente al Resultado Real',
+                    '1. Validación de las 5 Estrategias frente al Resultado Real',
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                       color: theme.colorScheme.primary,
@@ -222,13 +222,12 @@ class _PostJornadaPanelState extends State<PostJornadaPanel> {
 
   Widget _buildBalanceHeader(
     BuildContext context,
-    BalanceJornada balance,
+    BalanceEconomico oficial,
     NumberFormat euroFmt,
     bool isDark,
   ) {
     final theme = Theme.of(context);
-    final g = balance.global;
-    final positive = g.beneficioEuros >= 0;
+    final positive = oficial.beneficioEuros >= 0;
 
     return Container(
       width: double.infinity,
@@ -241,24 +240,24 @@ class _PostJornadaPanelState extends State<PostJornadaPanel> {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           _MetricPill(
-            label: 'Inversión',
-            value: euroFmt.format(g.inversionEuros),
+            label: 'Inversión Oficial',
+            value: euroFmt.format(oficial.inversionEuros),
           ),
           _MetricPill(
-            label: 'Premios',
-            value: euroFmt.format(g.premiosEuros),
+            label: 'Premios Oficial',
+            value: euroFmt.format(oficial.premiosEuros),
           ),
           _MetricPill(
-            label: 'Beneficio',
-            value: euroFmt.format(g.beneficioEuros),
+            label: 'Beneficio Oficial',
+            value: euroFmt.format(oficial.beneficioEuros),
             valueColor: positive
                 ? (isDark ? Colors.green.shade300 : Colors.green.shade800)
                 : (isDark ? Colors.red.shade300 : Colors.red.shade800),
           ),
           _MetricPill(
-            label: 'ROI Global',
+            label: 'ROI Oficial',
             value:
-                '${g.roiPorcentaje >= 0 ? '+' : ''}${g.roiPorcentaje.toStringAsFixed(2)}%',
+                '${oficial.roiPorcentaje >= 0 ? '+' : ''}${oficial.roiPorcentaje.toStringAsFixed(2)}%',
             valueColor: positive
                 ? (isDark ? Colors.green.shade300 : Colors.green.shade800)
                 : (isDark ? Colors.red.shade300 : Colors.red.shade800),
@@ -289,7 +288,7 @@ class _PostJornadaPanelState extends State<PostJornadaPanel> {
             : Colors.amber.shade700,
       ),
       title: Text(
-        'Auditoría cruzada local (.txt vs. resultados)',
+        'Auditoría cruzada local (.txt vs. resultados · ${resultados.length} estrategias)',
         style: theme.textTheme.labelMedium?.copyWith(
           fontWeight: FontWeight.bold,
         ),
@@ -309,10 +308,19 @@ class _PostJornadaPanelState extends State<PostJornadaPanel> {
             margin: const EdgeInsets.only(top: 6),
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: theme.colorScheme.surface,
+              color: item.esOficial
+                  ? (isDark
+                      ? const Color(0xFF0C2D48)
+                      : const Color(0xFFE0F2FE))
+                  : theme.colorScheme.surface,
               borderRadius: BorderRadius.circular(6),
               border: Border.all(
-                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.7),
+                color: item.esOficial
+                    ? (isDark
+                        ? const Color(0xFF38BDF8)
+                        : const Color(0xFF0284C7))
+                    : theme.colorScheme.outlineVariant.withValues(alpha: 0.7),
+                width: item.esOficial ? 1.2 : 1.0,
               ),
             ),
             child: Column(
@@ -320,14 +328,43 @@ class _PostJornadaPanelState extends State<PostJornadaPanel> {
               children: [
                 Row(
                   children: [
+                    if (item.esOficial) ...[
+                      Icon(
+                        Icons.verified_outlined,
+                        size: 15,
+                        color: isDark
+                            ? const Color(0xFF7DD3FC)
+                            : const Color(0xFF0369A1),
+                      ),
+                      const SizedBox(width: 5),
+                    ],
                     Expanded(
                       child: Text(
                         '${item.estrategia} (${item.totalApuestas} cols.)',
                         style: theme.textTheme.labelMedium?.copyWith(
                           fontWeight: FontWeight.bold,
+                          color: item.esOficial
+                              ? (isDark
+                                  ? const Color(0xFFE0F2FE)
+                                  : const Color(0xFF0369A1))
+                              : null,
                         ),
                       ),
                     ),
+                    Text(
+                      'ROI ${item.roiCalculado >= 0 ? '+' : ''}${item.roiCalculado.toStringAsFixed(2)}%',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: item.roiCalculado >= 0
+                            ? (isDark
+                                ? Colors.green.shade300
+                                : Colors.green.shade800)
+                            : (isDark
+                                ? Colors.red.shade300
+                                : Colors.red.shade800),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
                     Text(
                       euroFmt.format(item.premiosCalculados),
                       style: theme.textTheme.labelMedium?.copyWith(
@@ -344,6 +381,7 @@ class _PostJornadaPanelState extends State<PostJornadaPanel> {
                   '12: ${item.aciertosPorCategoria[12] ?? 0} · '
                   '11: ${item.aciertosPorCategoria[11] ?? 0} · '
                   '10: ${item.aciertosPorCategoria[10] ?? 0}'
+                  '  |  Inv: ${euroFmt.format(item.inversionCalculada)}'
                   '${item.premiosDeclaradosJson != null ? '  |  JSON: ${euroFmt.format(item.premiosDeclaradosJson!)}' : ''}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,

@@ -1,7 +1,7 @@
 name: quiniplaya_gestor_predicciones
 description: "La Quiniplaya: Gestor y visualizador de predicciones quinielísticas SELAE para Windows Desktop."
 publish_to: 'none'
-version: 1.1.1+3
+version: 2.0.0+4
 
 environment:
   sdk: '>=3.10.0 <4.0.0'

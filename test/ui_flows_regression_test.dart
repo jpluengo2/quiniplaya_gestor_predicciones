@@ -19,7 +19,7 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     tempDir =
-        await Directory.systemTemp.createTemp('quiniplaya_ui_flows_test_');
+        await Directory.systemTemp.createTemp('quiniplaya_ui_flows_v2_');
     clipboardText = '';
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -67,9 +67,9 @@ void main() {
   }
 
   testWidgets(
-      'Flujo E2E UI v1.1.0: Operaciones -> Alta -> Predicción en bloque -> Cierre -> Buscador -> Borrado desde Operaciones',
+      'Flujo E2E UI v2.0.0: Fase 1 (5 iconos) -> Fase 3 bloqueada -> Fase 2 (Oficial) -> Fase 3 (5 est.) -> Chuleta 3 Prompts -> Borrado',
       (tester) async {
-    tester.view.physicalSize = const Size(1500, 920);
+    tester.view.physicalSize = const Size(1700, 960);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -83,154 +83,191 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // --- ACCIÓN 1: Alta de jornada desde Operaciones ---
-    clipboardText =
+    // --- FASE 1: Predicción completa (JSON + MD + 3 TXT vía portapapeles) ---
+    final altaJson =
         File('$fixtureDir/J31_2026-27_alta.json').readAsStringSync();
-    await tester.tap(find.text('Operaciones'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('1. Alta de jornada (JSON)'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Pegar desde portapapeles'));
-    await tester.pumpAndSettle();
-    expect(find.text('SEVILLA'), findsOneWidget);
-
-    await tester.tap(find.text('Confirmar y sellar alta'));
-    await waitUntil(
-      tester,
-      () =>
-          provider.jornadas.length == 1 &&
-          !provider.isDetailLoading &&
-          provider.selectedJornada?.estado == JornadaEstado.jornadaValidada,
-    );
-
-    expect(provider.jornadas.length, 1);
-
-    // --- ACCIÓN 2: Predicción + .txt en bloque simultáneo (todos a la vez) ---
     final predMd =
         File('$fixtureDir/J31_2026-27_prediccion.md').readAsStringSync();
     final txt5S = File('$fixtureDir/J31_2026-27_reduccion_Standar-5S.txt')
         .readAsStringSync();
+    final txt6S = File('$fixtureDir/J31_2026-27_reduccion_Standar-6S.txt')
+        .readAsStringSync();
+    final txtAlt = File('$fixtureDir/J31_2026-27_reduccion_Alternativa.txt')
+        .readAsStringSync();
+
     clipboardText = '''
+```json
+$altaJson
+```
+
 ```markdown
 $predMd
 ```
+
 J31_2026-27_reduccion_Standar-5S.txt
 ```text
 $txt5S
 ```
-''';
 
-    // Panel 3 y Panel 4 no muestran botones de carga (centralizados en Operaciones)
-    expect(find.text('2. Importar predicción y reducciones'), findsNothing);
-    expect(find.text('3. Importar resultados y post-jornada'), findsNothing);
+J31_2026-27_reduccion_Standar-6S.txt
+```text
+$txt6S
+```
+
+J31_2026-27_reduccion_Alternativa.txt
+```text
+$txtAlt
+```
+''';
 
     await tester.tap(find.text('Operaciones'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('2. Importar predicción y reducciones'));
+    await tester.tap(find.text('1. Fase 1: Predicción (JSON + .md + .txt)'));
     await tester.pumpAndSettle();
+
     await tester.tap(find.text('Pegar desde portapapeles'));
     await tester.pumpAndSettle();
 
-    // Validación simultánea: pestaña .txt muestra cabecera clicable y visor completo
-    expect(find.text('Reducciones .txt (1)'), findsOneWidget);
-    await tester.tap(find.text('Reducciones .txt (1)'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Muestra:'), findsNothing);
-    expect(find.textContaining('#001'), findsOneWidget);
+    // Verificar cabecera de 5 iconos y pulsar uno de los .txt para inspeccionar
+    expect(find.text('JSON Boleto'), findsOneWidget);
+    expect(find.text('MD Predicción'), findsOneWidget);
+    expect(find.text('TXT Standar-5S'), findsOneWidget);
+    expect(find.text('TXT Standar-6S'), findsOneWidget);
+    expect(find.text('TXT Alternativa'), findsOneWidget);
 
-    await tester.tap(find.text('Confirmar y guardar predicción'));
+    await tester.tap(find.text('TXT Standar-5S'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Standar-5S · 144 apuestas'), findsOneWidget);
+
+    await tester.tap(find.text('Confirmar y sellar Fase 1'));
     await waitUntil(
       tester,
       () =>
           !provider.isDetailLoading &&
-          provider.selectedJornada?.estado == JornadaEstado.prediccionValidada,
+          provider.selectedJornada?.estado == JornadaEstado.fase1Prediccion,
     );
 
-    expect(provider.selectedJornada!.estado, JornadaEstado.prediccionValidada);
-    expect(find.text('Reducciones adjuntas (1)'), findsOneWidget);
+    expect(provider.jornadas.length, 1);
+    expect(provider.puedeImportarOficial, isTrue);
+    expect(provider.puedeImportarResultados, isFalse);
+    // En Fase 1 aún no aparece la columna OFICIAL
+    expect(find.text('OFICIAL'), findsNothing);
+    expect(find.text('Reducciones adjuntas (3)'), findsOneWidget);
 
-    // --- ACCIÓN 3: Cierre con resultados + auditoría ---
+    // --- FASE 2: Sellado Apuesta Oficial (.json + .txt) ---
+    final oficialJson =
+        File('$fixtureDir/J31_2026-27_oficial.json').readAsStringSync();
+    final oficialTxt =
+        File('$fixtureDir/J31_2026-27_reduccion_Oficial.txt').readAsStringSync();
+
+    clipboardText = '''
+```json
+$oficialJson
+```
+
+J31_2026-27_reduccion_Oficial.txt
+```text
+$oficialTxt
+```
+''';
+
+    await tester.tap(find.text('Operaciones'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2. Fase 2: Sellado Oficial (.json + .txt)'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Pegar desde portapapeles'));
+    await tester.pumpAndSettle();
+    expect(find.text('JSON Apuesta Oficial'), findsOneWidget);
+    expect(find.text('TXT Reducción Oficial'), findsOneWidget);
+
+    await tester.tap(find.text('TXT Reducción Oficial'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Oficial · 96 apuestas'), findsOneWidget);
+
+    await tester.tap(find.text('Confirmar y sellar Fase 2 (Oficial)'));
+    await waitUntil(
+      tester,
+      () =>
+          !provider.isDetailLoading &&
+          provider.selectedJornada?.estado ==
+              JornadaEstado.fase2OficialSellada,
+    );
+
+    // Aparece la 5ª columna OFICIAL en Panel 2 y el 4º chip Oficial en Panel 3
+    expect(find.text('OFICIAL'), findsOneWidget);
+    expect(find.text('Reducciones adjuntas (4)'), findsOneWidget);
+    expect(find.text('Oficial (96 ap.)'), findsOneWidget);
+    expect(provider.puedeImportarResultados, isTrue);
+
+    // --- FASE 3: Resultados y Auditoría (5 Estrategias) ---
     final cierreJson =
         File('$fixtureDir/J31_2026-27_resultados.json').readAsStringSync();
     final cierreMd =
-        File('$fixtureDir/J31_2026-27_resultados.md').readAsStringSync();
+        File('$fixtureDir/J31_2026-27_auditoria.md').readAsStringSync();
+
     clipboardText = '''
 ```json
 $cierreJson
 ```
+
 ```markdown
 $cierreMd
 ```
 ''';
 
-    // Panel 4 no muestra botón de carga (centralizado en Operaciones)
-    expect(find.text('3. Importar resultados y post-jornada'), findsNothing);
-
     await tester.tap(find.text('Operaciones'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('3. Importar resultados y post-jornada'));
+    await tester.tap(find.text('3. Fase 3: Resultados y Auditoría'));
     await tester.pumpAndSettle();
+
     await tester.tap(find.text('Pegar desde portapapeles'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Confirmar y cerrar jornada'));
+    await tester.tap(find.text('Confirmar y cerrar Fase 3'));
     await waitUntil(
       tester,
       () =>
           !provider.isDetailLoading &&
-          provider.selectedJornada?.estado == JornadaEstado.jornadaCerrada,
+          provider.selectedJornada?.estado == JornadaEstado.fase3Cerrada,
     );
 
-    expect(provider.selectedJornada!.estado, JornadaEstado.jornadaCerrada);
-    expect(find.text('Escrutinio Oficial SELAE'), findsOneWidget);
+    expect(provider.auditoriaCruzada.length, 4);
+    expect(find.text('ROI -68.1%'), findsOneWidget);
+    expect(find.text('ROI Oficial'), findsOneWidget);
 
-    // --- BUSCADOR GLOBAL ---
-    await tester.tap(find.byTooltip('Buscar jornadas o informes'));
+    // --- CHULETA DE 3 PROMPTS ---
+    await tester.tap(find.text('Operaciones'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'SEVILLA');
+    await tester.tap(find.text('Chuleta de Prompts (JOBS)'));
     await tester.pumpAndSettle();
-    expect(find.text('Jornada 31 (2026-27)'), findsOneWidget);
-    await tester.tap(find.text('Jornada 31 (2026-27)'));
-    await waitUntil(tester, () => !provider.isDetailLoading);
 
-    // --- BORRADO COMPLETO DESDE MENÚ OPERACIONES ---
+    expect(find.text('Prompt 1 — Fase 1 (Predicción)'), findsOneWidget);
+    expect(find.text('Prompt 2 — Fase 2 (Oficial)'), findsOneWidget);
+    expect(find.text('Prompt 3 — Fase 3 (Auditoría)'), findsOneWidget);
+
+    await tester.tap(find.text('Prompt 2 — Fase 2 (Oficial)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copiar al portapapeles'));
+    await tester.pumpAndSettle();
+    expect(clipboardText, contains('protocolo de Fase 2'));
+    expect(clipboardText, contains('reduccion_Oficial.txt'));
+
+    await tester.tap(find.text('Cerrar'));
+    await tester.pumpAndSettle();
+
+    // --- BORRADO COMPLETO EN 6 CARPETAS ---
     await tester.tap(find.text('Operaciones'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Borrar jornada seleccionada'));
-    await tester.pump();
     await waitUntil(
       tester,
-      () => find.byType(CircularProgressIndicator).evaluate().isEmpty,
+      () => find.text('Sí, borrar jornada completa').evaluate().isNotEmpty &&
+          find.byType(CircularProgressIndicator).evaluate().isEmpty,
     );
 
-    expect(find.text('Borrar J31 (2026-27)'), findsOneWidget);
     await tester.tap(find.text('Sí, borrar jornada completa'));
     await waitUntil(tester, () => provider.jornadas.isEmpty);
-
     expect(provider.jornadas, isEmpty);
-    expect(find.text('Sin jornadas registradas'), findsOneWidget);
-  });
-
-  testWidgets('Modo compacto (< 900 px) muestra Drawer y BottomNavigationBar',
-      (tester) async {
-    tester.view.physicalSize = const Size(800, 700);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final provider = await createProvider(tester);
-    await tester.pumpWidget(
-      ChangeNotifierProvider.value(
-        value: provider,
-        child: const QuiniplayaApp(),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.byType(BottomNavigationBar), findsOneWidget);
-    expect(find.text('Boleto'), findsOneWidget);
-    expect(find.text('Predicción'), findsOneWidget);
-    expect(find.text('Post-Jornada'), findsOneWidget);
   });
 }

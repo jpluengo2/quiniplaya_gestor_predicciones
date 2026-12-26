@@ -3,12 +3,11 @@ import 'package:flutter/material.dart';
 import '../../config/app_theme.dart';
 import '../../models/jornada_model.dart';
 
-/// Diseño visual tipo boleto oficial SELAE (`[1][X][2]` y `[0][1][2][M]` en P15),
-/// inspirado en `Diseño del Boleto Maestro.png`.
+/// Diseño visual tipo boleto oficial SELAE (`[1][X][2]` y `[0][1][2][M]` en P15).
 ///
-/// Se reutiliza tanto en el **Panel 2 (Boleto Maestro)** —con horario y porcentajes
-/// `% LAE` / `% REAL` detrás— como en la **Sección 1 del Panel 4 (Post-Jornada)**
-/// —con columna independiente de `Marcador / Goles`—.
+/// Soporta dinámicamente **4 estrategias teóricas** en Fase 1 y añade automáticamente
+/// la **5ª columna destacada `OFICIAL`** al sellar Fase 2, reutilizándose tanto en el
+/// **Panel 2 (Boleto Maestro)** como en la **Sección 1 del Panel 4 (Post-Jornada)**.
 class QuinielaBoletoGrid extends StatelessWidget {
   final JornadaModel jornada;
   final bool showHorario;
@@ -38,8 +37,9 @@ class QuinielaBoletoGrid extends StatelessWidget {
     var w = 20.0 + _wNum + _wMatch;
     if (showHorario) w += _wHorario;
     if (marcadoresPorOrden != null) w += _wMarcador;
-    // REAL + 4 estrategias (General, 5S, 6S, Alt.)
-    w += (_wSignoBlock + _gap) * 5;
+    // REAL + estrategias visibles (4 en Fase 1, 5 con Oficial desde Fase 2)
+    final numSignCols = 1 + jornada.estrategiasVisibles.length;
+    w += (_wSignoBlock + _gap) * numSignCols;
     if (showPorcentajes) {
       w += (_gap * 2) + _wLae + _gap + _wRealPct;
     }
@@ -99,6 +99,7 @@ class QuinielaBoletoGrid extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final hasResults = jornada.tieneResultados;
+    final estrategias = jornada.estrategiasVisibles;
     final cardBg = isDark ? const Color(0xFF161D28) : Colors.white;
     final coralLine = isDark
         ? AppTheme.quinielaCoralLine.withValues(alpha: 0.75)
@@ -128,7 +129,7 @@ class QuinielaBoletoGrid extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildHeaderRow(context, isDark, coralLine),
+          _buildHeaderRow(context, isDark, coralLine, estrategias),
           Container(
             height: 1.6,
             color: coralLine,
@@ -142,6 +143,7 @@ class QuinielaBoletoGrid extends StatelessWidget {
               hasResults,
               isDark,
               navyText,
+              estrategias,
             ),
             if (jornada.partidos[i].orden == 4 ||
                 jornada.partidos[i].orden == 8 ||
@@ -159,7 +161,7 @@ class QuinielaBoletoGrid extends StatelessWidget {
               color: coralLine,
               margin: const EdgeInsets.only(top: 4, bottom: 4),
             ),
-            _buildTotalesRow(context, isDark, navyText),
+            _buildTotalesRow(context, isDark, navyText, estrategias),
           ],
         ],
       ),
@@ -170,6 +172,7 @@ class QuinielaBoletoGrid extends StatelessWidget {
     BuildContext context,
     bool isDark,
     Color coralLine,
+    List<String> estrategias,
   ) {
     final headerStyle = TextStyle(
       fontSize: 11,
@@ -217,14 +220,44 @@ class QuinielaBoletoGrid extends StatelessWidget {
           ),
         const SizedBox(width: _gap),
         _columnTitleBox('REAL', _wSignoBlock, headerStyle),
-        const SizedBox(width: _gap),
-        _columnTitleBox('GENERAL', _wSignoBlock, headerStyle),
-        const SizedBox(width: _gap),
-        _columnTitleBox('5S', _wSignoBlock, headerStyle),
-        const SizedBox(width: _gap),
-        _columnTitleBox('6S', _wSignoBlock, headerStyle),
-        const SizedBox(width: _gap),
-        _columnTitleBox('ALT.', _wSignoBlock, headerStyle),
+        for (final est in estrategias) ...[
+          const SizedBox(width: _gap),
+          if (est == EstrategiasJobs.oficial)
+            Container(
+              width: _wSignoBlock,
+              padding: const EdgeInsets.symmetric(vertical: 1.5),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? const Color(0xFF0C4A6E)
+                    : const Color(0xFFBAE6FD),
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(
+                  color: isDark
+                      ? const Color(0xFF38BDF8)
+                      : const Color(0xFF0284C7),
+                  width: 0.9,
+                ),
+              ),
+              child: Text(
+                EstrategiasJobs.etiquetaColumna(est),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  color: isDark
+                      ? const Color(0xFFE0F2FE)
+                      : const Color(0xFF0369A1),
+                  letterSpacing: 0.3,
+                ),
+              ),
+            )
+          else
+            _columnTitleBox(
+              EstrategiasJobs.etiquetaColumna(est),
+              _wSignoBlock,
+              headerStyle,
+            ),
+        ],
         if (showPorcentajes) ...[
           const SizedBox(width: _gap * 2),
           SizedBox(
@@ -279,6 +312,7 @@ class QuinielaBoletoGrid extends StatelessWidget {
     bool hasResults,
     bool isDark,
     Color navyText,
+    List<String> estrategias,
   ) {
     final isP15 = partido.esPleno15;
     final horarioParts = _splitHorario(partido.diaHora);
@@ -406,21 +440,23 @@ class QuinielaBoletoGrid extends StatelessWidget {
                   isDark: isDark,
                 ),
 
-          // --- 4 COLUMNAS DE ESTRATEGIAS ---
-          for (final estrategia in EstrategiasJobs.todas) ...[
+          // --- COLUMNAS DE ESTRATEGIAS (4 EN FASE 1, 5 CON OFICIAL DESDE FASE 2) ---
+          for (final estrategia in estrategias) ...[
             const SizedBox(width: _gap),
             isP15
                 ? _Pleno15Boxes(
-                    marcador: partido.pronosticoDe(estrategia),
+                    marcador: jornada.pronosticoEfectivo(partido, estrategia),
                     resultadoReal:
                         hasResults ? resultado?.marcadorPleno15 : null,
                     isRealColumn: false,
+                    isOficialColumn: estrategia == EstrategiasJobs.oficial,
                     isDark: isDark,
                   )
                 : _Signos1X2Boxes(
-                    pronostico: partido.pronosticoDe(estrategia),
+                    pronostico: jornada.pronosticoEfectivo(partido, estrategia),
                     signoReal: hasResults ? resultado?.signo : null,
                     isRealColumn: false,
+                    isOficialColumn: estrategia == EstrategiasJobs.oficial,
                     isDark: isDark,
                   ),
           ],
@@ -454,6 +490,7 @@ class QuinielaBoletoGrid extends StatelessWidget {
     BuildContext context,
     bool isDark,
     Color navyText,
+    List<String> estrategias,
   ) {
     final labelWidth = _wNum +
         _wMatch +
@@ -486,23 +523,40 @@ class QuinielaBoletoGrid extends StatelessWidget {
             ),
           ),
         ),
-        for (final estrategia in EstrategiasJobs.todas) ...[
+        for (final estrategia in estrategias) ...[
           const SizedBox(width: _gap),
           Builder(
             builder: (_) {
               final aciertos = jornada.aciertosBaseDe(estrategia) ?? 0;
               final p15 = jornada.aciertaPleno15De(estrategia) ?? false;
               final plenoBase = aciertos >= 14;
+              final isOficial = estrategia == EstrategiasJobs.oficial;
               return Container(
                 width: _wSignoBlock,
                 padding: const EdgeInsets.symmetric(vertical: 3),
                 decoration: BoxDecoration(
-                  color: plenoBase
-                      ? (isDark ? AppTheme.aciertoDark : AppTheme.aciertoLight)
-                      : (isDark
-                          ? Colors.white.withValues(alpha: 0.06)
-                          : const Color(0xFFF1F5F9)),
+                  color: isOficial
+                      ? (plenoBase
+                          ? const Color(0xFF0EA5E9)
+                          : (isDark
+                              ? const Color(0xFF0C4A6E)
+                              : const Color(0xFFBAE6FD)))
+                      : (plenoBase
+                          ? (isDark
+                              ? AppTheme.aciertoDark
+                              : AppTheme.aciertoLight)
+                          : (isDark
+                              ? Colors.white.withValues(alpha: 0.06)
+                              : const Color(0xFFF1F5F9))),
                   borderRadius: BorderRadius.circular(4),
+                  border: isOficial
+                      ? Border.all(
+                          color: isDark
+                              ? const Color(0xFF38BDF8)
+                              : const Color(0xFF0284C7),
+                          width: 0.9,
+                        )
+                      : null,
                 ),
                 child: Text(
                   '$aciertos/14${p15 ? ' +P15' : ''}',
@@ -510,11 +564,17 @@ class QuinielaBoletoGrid extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: plenoBase
-                        ? (isDark
-                            ? Colors.green.shade200
-                            : Colors.green.shade900)
-                        : navyText,
+                    color: isOficial
+                        ? (plenoBase
+                            ? Colors.white
+                            : (isDark
+                                ? const Color(0xFFE0F2FE)
+                                : const Color(0xFF0369A1)))
+                        : (plenoBase
+                            ? (isDark
+                                ? Colors.green.shade200
+                                : Colors.green.shade900)
+                            : navyText),
                   ),
                 ),
               );
@@ -533,17 +593,20 @@ class QuinielaBoletoGrid extends StatelessWidget {
   }
 }
 
-/// Bloque de 3 casillas `[1][X][2]` con borde coral estilo boleto oficial SELAE.
+/// Bloque de 3 casillas `[1][X][2]` con borde coral estilo boleto oficial SELAE
+/// (y marco dorado sutil en la 5ª columna `OFICIAL`).
 class _Signos1X2Boxes extends StatelessWidget {
   final String pronostico;
   final String? signoReal;
   final bool isRealColumn;
+  final bool isOficialColumn;
   final bool isDark;
 
   const _Signos1X2Boxes({
     required this.pronostico,
     this.signoReal,
     required this.isRealColumn,
+    this.isOficialColumn = false,
     required this.isDark,
   });
 
@@ -551,17 +614,28 @@ class _Signos1X2Boxes extends StatelessWidget {
   Widget build(BuildContext context) {
     final cleanPron = pronostico.trim().toUpperCase();
     final cleanReal = signoReal?.trim().toUpperCase();
-    final hasRealEval = !isRealColumn && cleanReal != null && cleanReal.isNotEmpty;
+    final hasRealEval =
+        !isRealColumn && cleanReal != null && cleanReal.isNotEmpty;
     final estrategiaAcierta = hasRealEval && cleanPron.contains(cleanReal);
-    final borderColor = isDark
-        ? AppTheme.quinielaCoral.withValues(alpha: 0.65)
-        : AppTheme.quinielaCoral;
+    final borderColor = isOficialColumn
+        ? (isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7))
+        : (isDark
+            ? AppTheme.quinielaCoral.withValues(alpha: 0.65)
+            : AppTheme.quinielaCoral);
 
     return Container(
       width: QuinielaBoletoGrid._wSignoBlock,
       height: 24,
       decoration: BoxDecoration(
-        border: Border.all(color: borderColor, width: 1.2),
+        color: isOficialColumn
+            ? (isDark
+                ? const Color(0xFF0C2D48).withValues(alpha: 0.70)
+                : const Color(0xFFE0F2FE))
+            : null,
+        border: Border.all(
+          color: borderColor,
+          width: isOficialColumn ? 1.4 : 1.2,
+        ),
         borderRadius: BorderRadius.circular(3),
       ),
       child: Row(
@@ -593,9 +667,13 @@ class _Signos1X2Boxes extends StatelessWidget {
   ) {
     final isMarked = cleanPron.contains(sign);
     Color bg = Colors.transparent;
-    Color fg = isDark
-        ? Colors.red.shade200.withValues(alpha: 0.45)
-        : AppTheme.quinielaCoral.withValues(alpha: 0.75);
+    Color fg = isOficialColumn
+        ? (isDark
+            ? const Color(0xFF7DD3FC).withValues(alpha: 0.50)
+            : const Color(0xFF0284C7).withValues(alpha: 0.65))
+        : (isDark
+            ? Colors.red.shade200.withValues(alpha: 0.45)
+            : AppTheme.quinielaCoral.withValues(alpha: 0.75));
     FontWeight weight = FontWeight.w500;
 
     if (isRealColumn) {
@@ -607,12 +685,18 @@ class _Signos1X2Boxes extends StatelessWidget {
     } else if (isMarked) {
       if (hasRealEval) {
         if (estrategiaAcierta && sign == cleanReal) {
-          bg = isDark ? const Color(0xFF15803D) : const Color(0xFF16A34A);
+          bg = isOficialColumn
+              ? const Color(0xFF0EA5E9)
+              : (isDark ? const Color(0xFF15803D) : const Color(0xFF16A34A));
           fg = Colors.white;
           weight = FontWeight.bold;
         } else if (estrategiaAcierta) {
-          bg = isDark ? AppTheme.aciertoDark : AppTheme.aciertoLight;
-          fg = isDark ? Colors.green.shade200 : Colors.green.shade900;
+          bg = isOficialColumn
+              ? (isDark ? const Color(0xFF0C4A6E) : const Color(0xFFBAE6FD))
+              : (isDark ? AppTheme.aciertoDark : AppTheme.aciertoLight);
+          fg = isOficialColumn
+              ? (isDark ? const Color(0xFFBAE6FD) : const Color(0xFF0369A1))
+              : (isDark ? Colors.green.shade200 : Colors.green.shade900);
           weight = FontWeight.w700;
         } else {
           bg = isDark ? const Color(0xFFB91C1C) : const Color(0xFFDC2626);
@@ -620,8 +704,10 @@ class _Signos1X2Boxes extends StatelessWidget {
           weight = FontWeight.bold;
         }
       } else {
-        // Fase 1 (sin resultados): fondo rojo boleto para pronósticos jugados
-        bg = isDark ? const Color(0xFFB91C1C) : const Color(0xFFDC2626);
+        // Sin resultados: azul clarito para Oficial, rojo boleto para teóricas
+        bg = isOficialColumn
+            ? const Color(0xFF0EA5E9)
+            : (isDark ? const Color(0xFFB91C1C) : const Color(0xFFDC2626));
         fg = Colors.white;
         weight = FontWeight.bold;
       }
@@ -643,12 +729,14 @@ class _Pleno15Boxes extends StatelessWidget {
   final String marcador;
   final String? resultadoReal;
   final bool isRealColumn;
+  final bool isOficialColumn;
   final bool isDark;
 
   const _Pleno15Boxes({
     required this.marcador,
     this.resultadoReal,
     required this.isRealColumn,
+    this.isOficialColumn = false,
     required this.isDark,
   });
 
@@ -690,14 +778,24 @@ class _Pleno15Boxes extends StatelessWidget {
   }
 
   Widget _buildRow(String selectedGoal, bool hasRealEval, bool hit) {
-    final borderColor = isDark
-        ? AppTheme.quinielaCoral.withValues(alpha: 0.65)
-        : AppTheme.quinielaCoral;
+    final borderColor = isOficialColumn
+        ? (isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7))
+        : (isDark
+            ? AppTheme.quinielaCoral.withValues(alpha: 0.65)
+            : AppTheme.quinielaCoral);
 
     return Container(
       height: 20,
       decoration: BoxDecoration(
-        border: Border.all(color: borderColor, width: 1.1),
+        color: isOficialColumn
+            ? (isDark
+                ? const Color(0xFF0C2D48).withValues(alpha: 0.70)
+                : const Color(0xFFE0F2FE))
+            : null,
+        border: Border.all(
+          color: borderColor,
+          width: isOficialColumn ? 1.3 : 1.1,
+        ),
         borderRadius: BorderRadius.circular(3),
       ),
       child: Row(
@@ -711,9 +809,13 @@ class _Pleno15Boxes extends StatelessWidget {
                   final token = const ['0', '1', '2', 'M'][i];
                   final marked = selectedGoal == token;
                   Color bg = Colors.transparent;
-                  Color fg = isDark
-                      ? Colors.red.shade200.withValues(alpha: 0.45)
-                      : AppTheme.quinielaCoral.withValues(alpha: 0.75);
+                  Color fg = isOficialColumn
+                      ? (isDark
+                          ? const Color(0xFF7DD3FC).withValues(alpha: 0.50)
+                          : const Color(0xFF0284C7).withValues(alpha: 0.65))
+                      : (isDark
+                          ? Colors.red.shade200.withValues(alpha: 0.45)
+                          : AppTheme.quinielaCoral.withValues(alpha: 0.75));
 
                   if (marked) {
                     if (isRealColumn) {
@@ -723,18 +825,21 @@ class _Pleno15Boxes extends StatelessWidget {
                       fg = Colors.white;
                     } else if (hasRealEval) {
                       bg = hit
-                          ? (isDark
-                              ? const Color(0xFF15803D)
-                              : const Color(0xFF16A34A))
+                          ? (isOficialColumn
+                              ? const Color(0xFF0EA5E9)
+                              : (isDark
+                                  ? const Color(0xFF15803D)
+                                  : const Color(0xFF16A34A)))
                           : (isDark
                               ? const Color(0xFFB91C1C)
                               : const Color(0xFFDC2626));
                       fg = Colors.white;
                     } else {
-                      // Fase 1 (sin resultados): fondo rojo boleto para P15 jugado
-                      bg = isDark
-                          ? const Color(0xFFB91C1C)
-                          : const Color(0xFFDC2626);
+                      bg = isOficialColumn
+                          ? const Color(0xFF0EA5E9)
+                          : (isDark
+                              ? const Color(0xFFB91C1C)
+                              : const Color(0xFFDC2626));
                       fg = Colors.white;
                     }
                   }
@@ -803,16 +908,16 @@ class _PorcentajesRow extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 10.5,
                   fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.red.shade300 : Colors.red.shade600,
+                  color: isDark ? Colors.red.shade300 : Colors.red.shade700,
                 ),
               ),
             Text(
-              '$val',
+              '${val.round()}',
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 11,
                 fontWeight: isUp ? FontWeight.bold : FontWeight.w500,
                 color: isUp
-                    ? (isDark ? Colors.green.shade200 : Colors.green.shade900)
+                    ? (isDark ? Colors.green.shade300 : Colors.green.shade800)
                     : textColor,
               ),
             ),

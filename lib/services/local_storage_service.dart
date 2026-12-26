@@ -16,21 +16,29 @@ class ReduccionArchivoInput {
   });
 }
 
-/// Servicio de persistencia local en Windows sobre la estructura de 5 carpetas
-/// dentro de una carpeta común (`repositorio_quiniplaya`).
+/// Servicio de persistencia local en Windows sobre la estructura cronológica de 6 carpetas
+/// dentro de una carpeta común (`repositorio_quiniplaya`):
+/// - `01_jornadas/` (`JXX_<temp>_jornada.json`)
+/// - `02_predicciones/` (`JXX_<temp>_prediccion.md`)
+/// - `03_reducciones/` (`JXX_<temp>_reduccion_<estrategia>.txt` teóricos de Fase 1)
+/// - `04_oficial/` (`JXX_<temp>_oficial.json` y `JXX_<temp>_reduccion_Oficial.txt` de Fase 2, sin `.md`)
+/// - `05_resultados/` (`JXX_<temp>_resultados.json`)
+/// - `06_auditoria/` (`JXX_<temp>_auditoria.md`)
 class LocalStorageService {
   static const String defaultRepoFolderName = 'repositorio_quiniplaya';
   static const String dirJornadas = '01_jornadas';
   static const String dirPredicciones = '02_predicciones';
-  static const String dirResultados = '03_resultados';
-  static const String dirReducciones = '04_reducciones';
-  static const String dirAuditoria = '05_auditoria';
+  static const String dirReducciones = '03_reducciones';
+  static const String dirOficial = '04_oficial';
+  static const String dirResultados = '05_resultados';
+  static const String dirAuditoria = '06_auditoria';
 
   static const List<String> subcarpetas = [
     dirJornadas,
     dirPredicciones,
-    dirResultados,
     dirReducciones,
+    dirOficial,
+    dirResultados,
     dirAuditoria,
   ];
 
@@ -59,7 +67,8 @@ class LocalStorageService {
       return p.join(Directory.systemTemp.path, 'quiniplaya_test_repo');
     }
 
-    final candidateNextToExe = p.join(p.dirname(exePath), defaultRepoFolderName);
+    final candidateNextToExe =
+        p.join(p.dirname(exePath), defaultRepoFolderName);
     if (_isWritableOrCreatable(candidateNextToExe)) {
       return candidateNextToExe;
     }
@@ -97,6 +106,26 @@ class LocalStorageService {
         '${jornada.filePrefix}_prediccion.md',
       );
 
+  String reduccionTxtPath(JornadaModel jornada, String estrategia) {
+    final safeEstrategia =
+        estrategia.trim().replaceAll(RegExp(r'[\\/:*?"<>|\s]+'), '_');
+    final folder = estrategia == EstrategiasJobs.oficial
+        ? dirOficial
+        : dirReducciones;
+    return p.join(
+      subfolderPath(folder),
+      '${jornada.filePrefix}_reduccion_$safeEstrategia.txt',
+    );
+  }
+
+  String oficialJsonPath(JornadaModel jornada) =>
+      p.join(subfolderPath(dirOficial), '${jornada.filePrefix}_oficial.json');
+
+  String oficialTxtPath(JornadaModel jornada) => p.join(
+        subfolderPath(dirOficial),
+        '${jornada.filePrefix}_reduccion_${EstrategiasJobs.oficial}.txt',
+      );
+
   String resultadosJsonPath(JornadaModel jornada) => p.join(
         subfolderPath(dirResultados),
         '${jornada.filePrefix}_resultados.json',
@@ -107,22 +136,7 @@ class LocalStorageService {
         '${jornada.filePrefix}_auditoria.md',
       );
 
-  /// Ruta heredada de v1.0.0 para lectura retrocompatible si existiera.
-  String _legacyResultadosMdPath(JornadaModel jornada) => p.join(
-        subfolderPath(dirResultados),
-        '${jornada.filePrefix}_resultados.md',
-      );
-
-  String reduccionTxtPath(JornadaModel jornada, String estrategia) {
-    final safeEstrategia =
-        estrategia.trim().replaceAll(RegExp(r'[\\/:*?"<>|\s]+'), '_');
-    return p.join(
-      subfolderPath(dirReducciones),
-      '${jornada.filePrefix}_reduccion_$safeEstrategia.txt',
-    );
-  }
-
-  /// Garantiza que la carpeta raíz y las 5 subcarpetas operativas existen.
+  /// Garantiza que la carpeta raíz y las 6 subcarpetas cronológicas existen.
   Future<void> ensureRepositoryStructure() async {
     final rootDir = Directory(_rootPath);
     if (!await rootDir.exists()) {
@@ -166,21 +180,9 @@ class LocalStorageService {
     return jornadas;
   }
 
-  /// Acción 1: guarda y renombra el JSON de alta (`01_jornadas/`).
-  Future<JornadaModel> saveAltaJornada(JornadaModel jornada) async {
-    await ensureRepositoryStructure();
-    final sealed = jornada.copyWith(
-      estado: JornadaEstado.jornadaValidada,
-      fechaAlta: jornada.fechaAlta ?? DateTime.now(),
-    );
-    final file = File(jornadaJsonPath(sealed));
-    const encoder = JsonEncoder.withIndent('  ');
-    await file.writeAsString('${encoder.convert(sealed.toJson())}\n');
-    return sealed;
-  }
-
-  /// Acción 2: guarda informe técnico `.md` (`02_predicciones/`) y archivos `.txt` (`04_reducciones/`).
-  Future<JornadaModel> savePrediccionYReducciones({
+  /// Fase 1: guarda simultáneamente el JSON maestro (`01_jornadas/`), el informe técnico
+  /// `.md` (`02_predicciones/`) y los 3 archivos `.txt` teóricos (`03_reducciones/`).
+  Future<JornadaModel> saveFase1Prediccion({
     required JornadaModel jornada,
     required String prediccionMarkdown,
     required List<ReduccionArchivoInput> reducciones,
@@ -198,31 +200,66 @@ class LocalStorageService {
       nombresGuardados.add(p.basename(txtFile.path));
     }
 
-    final updated = jornada.copyWith(
-      estado: JornadaEstado.prediccionValidada,
-      fechaPrediccion: DateTime.now(),
+    final sealed = jornada.copyWith(
+      estado: JornadaEstado.fase1Prediccion,
+      fechaPrediccion: jornada.fechaPrediccion ?? DateTime.now(),
       archivosReduccion: nombresGuardados,
     );
 
-    final jsonFile = File(jornadaJsonPath(updated));
+    final jsonFile = File(jornadaJsonPath(sealed));
     const encoder = JsonEncoder.withIndent('  ');
-    await jsonFile.writeAsString('${encoder.convert(updated.toJson())}\n');
-    return updated;
+    await jsonFile.writeAsString('${encoder.convert(sealed.toJson())}\n');
+    return sealed;
   }
 
-  /// Acción 3: guarda el JSON de resultados en `03_resultados/`, el informe de auditoría `.md`
-  /// en `05_auditoria/` y actualiza la jornada fusionada en `01_jornadas/`.
-  Future<JornadaModel> saveCierreJornada({
+  /// Fase 2: guarda la apuesta definitiva `oficial.json` y `reduccion_Oficial.txt`
+  /// en `04_oficial/` (nunca `.md`) y sella el estado `fase2OficialSellada` en `01_jornadas/`.
+  Future<JornadaModel> saveFase2Oficial({
     required JornadaModel jornada,
-    required List<ResultadoPartido> resultados,
-    required List<CategoriaEscrutinio> escrutinio,
-    required BalanceJornada? balance,
-    required String resultadosMarkdown,
+    required ApuestaOficial apuestaOficial,
+    required List<String> lineasOficial,
   }) async {
     await ensureRepositoryStructure();
     const encoder = JsonEncoder.withIndent('  ');
 
-    // 1. Guarda JSON de resultados y escrutinio en 03_resultados/
+    // 1. JSON oficial en 04_oficial/
+    final oficialJsonFile = File(oficialJsonPath(jornada));
+    await oficialJsonFile.writeAsString(
+      '${encoder.convert(apuestaOficial.toJson())}\n',
+    );
+
+    // 2. Reducción oficial en 04_oficial/
+    final oficialTxtFile = File(oficialTxtPath(jornada));
+    final txtContent =
+        lineasOficial.isEmpty ? '' : '${lineasOficial.join('\n')}\n';
+    await oficialTxtFile.writeAsString(txtContent);
+
+    // 3. Actualiza jornada maestra en 01_jornadas/
+    final updated = jornada.copyWith(
+      estado: JornadaEstado.fase2OficialSellada,
+      fechaSelladoOficial: DateTime.now(),
+      apuestaOficial: apuestaOficial,
+      archivoReduccionOficial: p.basename(oficialTxtFile.path),
+    );
+
+    final jsonFile = File(jornadaJsonPath(updated));
+    await jsonFile.writeAsString('${encoder.convert(updated.toJson())}\n');
+    return updated;
+  }
+
+  /// Fase 3: guarda el JSON de cierre en `05_resultados/`, el informe de auditoría `.md`
+  /// en `06_auditoria/` y actualiza la jornada fusionada en `01_jornadas/`.
+  Future<JornadaModel> saveFase3Cierre({
+    required JornadaModel jornada,
+    required List<ResultadoPartido> resultados,
+    required List<CategoriaEscrutinio> escrutinio,
+    required BalanceJornada? balance,
+    required String auditoriaMarkdown,
+  }) async {
+    await ensureRepositoryStructure();
+    const encoder = JsonEncoder.withIndent('  ');
+
+    // 1. Guarda JSON de resultados y escrutinio en 05_resultados/
     final resultadosPayload = <String, dynamic>{
       'temporada': jornada.temporada,
       'numeroJornada': jornada.numeroJornada,
@@ -233,13 +270,13 @@ class LocalStorageService {
     final resJsonFile = File(resultadosJsonPath(jornada));
     await resJsonFile.writeAsString('${encoder.convert(resultadosPayload)}\n');
 
-    // 2. Guarda informe de auditoría post-jornada en 05_auditoria/
+    // 2. Guarda informe de auditoría post-jornada en 06_auditoria/
     final mdFile = File(auditoriaMdPath(jornada));
-    await mdFile.writeAsString(resultadosMarkdown);
+    await mdFile.writeAsString(auditoriaMarkdown);
 
     // 3. Actualiza la jornada fusionada en 01_jornadas/
     final closed = jornada.copyWith(
-      estado: JornadaEstado.jornadaCerrada,
+      estado: JornadaEstado.fase3Cerrada,
       fechaCierre: DateTime.now(),
       resultados: resultados,
       escrutinio: escrutinio,
@@ -250,64 +287,76 @@ class LocalStorageService {
     return closed;
   }
 
-  /// Lee el informe Markdown de predicción si existe en `02_predicciones/`.
+  /// Lee el informe Markdown de predicción desde `02_predicciones/`.
   Future<String?> readPrediccionMarkdown(JornadaModel jornada) async {
     final file = File(prediccionMdPath(jornada));
     if (!await file.exists()) return null;
     return file.readAsString();
   }
 
-  /// Lee el informe Markdown de auditoría desde `05_auditoria/` (con respaldo retrocompatible en `03_resultados/`).
+  /// Lee el informe Markdown de auditoría desde `06_auditoria/`.
   Future<String?> readResultadosMarkdown(JornadaModel jornada) async {
     final file = File(auditoriaMdPath(jornada));
-    if (await file.exists()) {
-      return file.readAsString();
-    }
-    final legacy = File(_legacyResultadosMdPath(jornada));
-    if (await legacy.exists()) {
-      return legacy.readAsString();
-    }
-    return null;
+    if (!await file.exists()) return null;
+    return file.readAsString();
   }
 
-  /// Carga los archivos `.txt` de reducción asociados a la jornada desde `04_reducciones/`.
+  /// Carga todos los archivos `.txt` de reducción asociados a la jornada:
+  /// - Teóricas desde `03_reducciones/` (`Standar-5S`, `Standar-6S`, `Alternativa`)
+  /// - Apuesta real desde `04_oficial/` (`Oficial`), si existe.
   Future<List<ReduccionArchivoInfo>> readReduccionesTxt(
     JornadaModel jornada,
   ) async {
     await ensureRepositoryStructure();
-    final dir = Directory(subfolderPath(dirReducciones));
     final prefix = '${jornada.filePrefix}_reduccion_';
     final result = <ReduccionArchivoInfo>[];
 
-    await for (final entity in dir.list()) {
-      if (entity is! File) continue;
-      final name = p.basename(entity.path);
-      if (!name.startsWith(prefix) || !name.toLowerCase().endsWith('.txt')) {
-        continue;
-      }
-      final estrategia = name.substring(prefix.length, name.length - 4);
-      final raw = await entity.readAsString();
-      final lines = raw
-          .split(RegExp(r'\r?\n'))
-          .map((l) => l.trim())
-          .where((l) => l.isNotEmpty)
-          .toList();
+    Future<void> scanFolder(String folder, {required bool isOficial}) async {
+      final dir = Directory(subfolderPath(folder));
+      if (!await dir.exists()) return;
+      await for (final entity in dir.list()) {
+        if (entity is! File) continue;
+        final name = p.basename(entity.path);
+        if (!name.startsWith(prefix) || !name.toLowerCase().endsWith('.txt')) {
+          continue;
+        }
+        final estrategia = name.substring(prefix.length, name.length - 4);
+        final raw = await entity.readAsString();
+        final lines = raw
+            .split(RegExp(r'\r?\n'))
+            .map((l) => l.trim())
+            .where((l) => l.isNotEmpty)
+            .toList();
 
-      result.add(
-        ReduccionArchivoInfo(
-          estrategia: estrategia,
-          nombreArchivo: name,
-          rutaArchivo: entity.path,
-          lineas: lines,
-        ),
-      );
+        result.add(
+          ReduccionArchivoInfo(
+            estrategia: estrategia,
+            nombreArchivo: name,
+            rutaArchivo: entity.path,
+            lineas: lines,
+            esOficial: isOficial || estrategia == EstrategiasJobs.oficial,
+          ),
+        );
+      }
     }
 
-    result.sort((a, b) => a.estrategia.compareTo(b.estrategia));
+    await scanFolder(dirReducciones, isOficial: false);
+    await scanFolder(dirOficial, isOficial: true);
+
+    int rank(String est) {
+      final idx = EstrategiasJobs.reduciblesTodas.indexOf(est);
+      return idx == -1 ? 99 : idx;
+    }
+
+    result.sort((a, b) {
+      final cmp = rank(a.estrategia).compareTo(rank(b.estrategia));
+      if (cmp != 0) return cmp;
+      return a.estrategia.compareTo(b.estrategia);
+    });
     return result;
   }
 
-  /// Lista todas las rutas absolutas de archivos asociados a una jornada en las 5 carpetas.
+  /// Lista todas las rutas absolutas de archivos asociados a una jornada en las 6 carpetas.
   Future<List<File>> listJornadaFiles(JornadaModel jornada) async {
     await ensureRepositoryStructure();
     final prefix = '${jornada.filePrefix}_';
@@ -326,7 +375,7 @@ class LocalStorageService {
     return files;
   }
 
-  /// Borra de forma completa y limpia todos los archivos de la jornada en las 5 carpetas.
+  /// Borra de forma completa y atómica todos los archivos de la jornada en las 6 carpetas.
   Future<int> deleteJornadaComplete(JornadaModel jornada) async {
     final files = await listJornadaFiles(jornada);
     var deletedCount = 0;

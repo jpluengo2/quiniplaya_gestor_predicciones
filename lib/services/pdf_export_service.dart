@@ -7,7 +7,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../models/jornada_model.dart';
 import '../ui/widgets/quiniela_boleto_grid.dart';
-import 'import_parser_service.dart';
+import 'auditoria_txt_service.dart';
 
 /// Servicio de exportación nativa a PDF para el menú «Descargas»:
 /// 1) PDF del Boleto Maestro (estilo visual SELAE + escrutinio al mismo ancho)
@@ -22,6 +22,11 @@ class PdfExportService {
   static final PdfColor _greenSoft = PdfColor.fromHex('#DCFCE7');
   static final PdfColor _redFill = PdfColor.fromHex('#DC2626');
   static final PdfColor _grayHeader = PdfColor.fromHex('#F1F5F9');
+  static final PdfColor _oficialSoft = PdfColor.fromHex('#E0F2FE');
+  static final PdfColor _oficialSecondary = PdfColor.fromHex('#BAE6FD');
+  static final PdfColor _oficialFill = PdfColor.fromHex('#0EA5E9');
+  static final PdfColor _oficialBorder = PdfColor.fromHex('#0284C7');
+  static final PdfColor _oficialText = PdfColor.fromHex('#0369A1');
 
   Future<pw.ThemeData> _loadTheme() async {
     try {
@@ -92,7 +97,8 @@ class PdfExportService {
           _buildPdfHeaderBanner(
             title: 'LA QUINIPLAYA - BOLETO MAESTRO',
             subtitle:
-                'Jornada ${jornada.numeroJornada} · ${jornada.fechas} · ${jornada.temporada}',
+                'Jornada ${jornada.numeroJornada} · ${jornada.fechas} · ${jornada.temporada}'
+                '${jornada.tieneOficial ? ' · Oficial: ${jornada.apuestaOficial!.resumenCorto}' : ''}',
             accent: _navy,
           ),
           pw.SizedBox(height: 12),
@@ -217,33 +223,33 @@ class PdfExportService {
                 'Jornada ${jornada.numeroJornada} · ${jornada.fechas} · ${jornada.temporada}',
             accent: PdfColor.fromHex('#9A3412'),
           ),
-          if (jornada.balance != null) ...[
+          if (jornada.balanceOficial != null) ...[
             pw.SizedBox(height: 10),
             pw.Container(
               padding: const pw.EdgeInsets.all(8),
               decoration: pw.BoxDecoration(
-                color: _grayHeader,
+                color: _oficialSoft,
                 borderRadius: pw.BorderRadius.circular(4),
-                border: pw.Border.all(color: PdfColors.grey400, width: 0.6),
+                border: pw.Border.all(color: _oficialBorder, width: 0.7),
               ),
               child: pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
                 children: [
                   _pdfMetric(
-                    'Inversión',
-                    euroFmt.format(jornada.balance!.global.inversionEuros),
+                    'Inversión Oficial',
+                    euroFmt.format(jornada.balanceOficial!.inversionEuros),
                   ),
                   _pdfMetric(
-                    'Premios',
-                    euroFmt.format(jornada.balance!.global.premiosEuros),
+                    'Premios Oficial',
+                    euroFmt.format(jornada.balanceOficial!.premiosEuros),
                   ),
                   _pdfMetric(
-                    'Beneficio',
-                    euroFmt.format(jornada.balance!.global.beneficioEuros),
+                    'Beneficio Oficial',
+                    euroFmt.format(jornada.balanceOficial!.beneficioEuros),
                   ),
                   _pdfMetric(
-                    'ROI Global',
-                    '${jornada.balance!.global.roiPorcentaje.toStringAsFixed(2)}%',
+                    'ROI Oficial',
+                    '${jornada.balanceOficial!.roiPorcentaje.toStringAsFixed(2)}%',
                   ),
                 ],
               ),
@@ -251,7 +257,7 @@ class PdfExportService {
           ],
           pw.SizedBox(height: 12),
           pw.Text(
-            '1. Validación de Estrategias frente al Resultado Real',
+            '1. Validación de las 5 Estrategias frente al Resultado Real',
             style: pw.TextStyle(
               fontSize: 11.5,
               fontWeight: pw.FontWeight.bold,
@@ -268,7 +274,7 @@ class PdfExportService {
           if (auditoriaCruzada.isNotEmpty) ...[
             pw.SizedBox(height: 12),
             pw.Text(
-              'Verificación Local Cruzada (.txt frente a resultados)',
+              'Verificación Local Cruzada (.txt frente a resultados · ${auditoriaCruzada.length} estrategias)',
               style: pw.TextStyle(
                 fontSize: 10.5,
                 fontWeight: pw.FontWeight.bold,
@@ -286,12 +292,20 @@ class PdfExportService {
                     _pdfCell('Apuestas', bold: true, align: pw.TextAlign.right),
                     _pdfCell('14/13/12/11/10', bold: true),
                     _pdfCell('Premios', bold: true, align: pw.TextAlign.right),
+                    _pdfCell('ROI', bold: true, align: pw.TextAlign.right),
                   ],
                 ),
                 for (final item in auditoriaCruzada)
                   pw.TableRow(
+                    decoration: item.esOficial
+                        ? pw.BoxDecoration(color: _oficialSoft)
+                        : null,
                     children: [
-                      _pdfCell(item.estrategia, bold: true),
+                      _pdfCell(
+                        item.estrategia,
+                        bold: true,
+                        color: item.esOficial ? _oficialText : null,
+                      ),
                       _pdfCell(
                         '${item.totalApuestas}',
                         align: pw.TextAlign.right,
@@ -305,6 +319,11 @@ class PdfExportService {
                       ),
                       _pdfCell(
                         euroFmt.format(item.premiosCalculados),
+                        align: pw.TextAlign.right,
+                      ),
+                      _pdfCell(
+                        '${item.roiCalculado >= 0 ? '+' : ''}${item.roiCalculado.toStringAsFixed(2)}%',
+                        bold: true,
                         align: pw.TextAlign.right,
                       ),
                     ],
@@ -378,6 +397,7 @@ class PdfExportService {
     Map<int, String>? marcadoresPorOrden,
   }) {
     final hasResults = jornada.tieneResultados;
+    final estrategias = jornada.estrategiasVisibles;
     final rows = <pw.TableRow>[];
 
     rows.add(
@@ -391,10 +411,22 @@ class PdfExportService {
           if (marcadoresPorOrden != null)
             _pdfCell('Goles', bold: true, align: pw.TextAlign.center),
           _pdfCell('REAL', bold: true, align: pw.TextAlign.center),
-          _pdfCell('GENERAL', bold: true, align: pw.TextAlign.center),
-          _pdfCell('5S', bold: true, align: pw.TextAlign.center),
-          _pdfCell('6S', bold: true, align: pw.TextAlign.center),
-          _pdfCell('ALT.', bold: true, align: pw.TextAlign.center),
+          for (final est in estrategias)
+            est == EstrategiasJobs.oficial
+                ? pw.Container(
+                    color: _oficialSecondary,
+                    child: _pdfCell(
+                      EstrategiasJobs.etiquetaColumna(est),
+                      bold: true,
+                      align: pw.TextAlign.center,
+                      color: _oficialText,
+                    ),
+                  )
+                : _pdfCell(
+                    EstrategiasJobs.etiquetaColumna(est),
+                    bold: true,
+                    align: pw.TextAlign.center,
+                  ),
           if (showPorcentajes) ...[
             _pdfCell('% LAE (1/X/2)', bold: true, align: pw.TextAlign.center),
             _pdfCell('% REAL (1/X/2)', bold: true, align: pw.TextAlign.center),
@@ -455,19 +487,22 @@ class PdfExportService {
                       isRealColumn: true,
                     ),
             ),
-            for (final est in EstrategiasJobs.todas)
-              pw.Padding(
-                padding: const pw.EdgeInsets.all(2.5),
+            for (final est in estrategias)
+              pw.Container(
+                color: est == EstrategiasJobs.oficial ? _oficialSoft : null,
+                padding: const pw.EdgeInsets.all(2.0),
                 child: isP15
                     ? _pdfPleno15Boxes(
-                        marcador: pItem.pronosticoDe(est),
+                        marcador: jornada.pronosticoEfectivo(pItem, est),
                         resultadoReal: hasResults ? res?.marcadorPleno15 : null,
                         isRealColumn: false,
+                        isOficialColumn: est == EstrategiasJobs.oficial,
                       )
                     : _pdf1X2Boxes(
-                        pronostico: pItem.pronosticoDe(est),
+                        pronostico: jornada.pronosticoEfectivo(pItem, est),
                         signoReal: hasResults ? res?.signo : null,
                         isRealColumn: false,
+                        isOficialColumn: est == EstrategiasJobs.oficial,
                       ),
               ),
             if (showPorcentajes) ...[
@@ -497,12 +532,17 @@ class PdfExportService {
             if (showHorario) _pdfCell(''),
             if (marcadoresPorOrden != null) _pdfCell(''),
             _pdfCell('14+P15', bold: true, align: pw.TextAlign.center),
-            for (final est in EstrategiasJobs.todas)
-              _pdfCell(
-                '${jornada.aciertosBaseDe(est) ?? 0}/14'
-                '${(jornada.aciertaPleno15De(est) ?? false) ? ' +P15' : ''}',
-                bold: true,
-                align: pw.TextAlign.center,
+            for (final est in estrategias)
+              pw.Container(
+                color:
+                    est == EstrategiasJobs.oficial ? _oficialSecondary : null,
+                child: _pdfCell(
+                  '${jornada.aciertosBaseDe(est) ?? 0}/14'
+                  '${(jornada.aciertaPleno15De(est) ?? false) ? ' +P15' : ''}',
+                  bold: true,
+                  align: pw.TextAlign.center,
+                  color: est == EstrategiasJobs.oficial ? _oficialText : null,
+                ),
               ),
             if (showPorcentajes) ...[
               _pdfCell(''),
@@ -524,17 +564,19 @@ class PdfExportService {
     required String pronostico,
     String? signoReal,
     required bool isRealColumn,
+    bool isOficialColumn = false,
   }) {
     final cleanPron = pronostico.trim().toUpperCase();
     final cleanReal = signoReal?.trim().toUpperCase();
     final hasEval = !isRealColumn && cleanReal != null && cleanReal.isNotEmpty;
     final hit = hasEval && cleanPron.contains(cleanReal);
+    final borderCol = isOficialColumn ? _oficialBorder : _coral;
 
     return pw.Container(
       width: 54,
       height: 15,
       decoration: pw.BoxDecoration(
-        border: pw.Border.all(color: _coral, width: 0.7),
+        border: pw.Border.all(color: borderCol, width: 0.7),
       ),
       child: pw.Row(
         children: [
@@ -547,11 +589,14 @@ class PdfExportService {
                     cleanPron,
                     cleanReal,
                     isRealColumn,
+                    isOficialColumn,
                     hasEval,
                     hit,
                   ),
                   border: i > 0
-                      ? pw.Border(left: pw.BorderSide(color: _coral, width: 0.5))
+                      ? pw.Border(
+                          left: pw.BorderSide(color: borderCol, width: 0.5),
+                        )
                       : null,
                 ),
                 alignment: pw.Alignment.center,
@@ -567,6 +612,7 @@ class PdfExportService {
                       cleanPron,
                       cleanReal,
                       isRealColumn,
+                      isOficialColumn,
                       hasEval,
                       hit,
                     ),
@@ -584,14 +630,15 @@ class PdfExportService {
     String pron,
     String? real,
     bool isRealCol,
+    bool isOficialCol,
     bool hasEval,
     bool hit,
   ) {
     if (!pron.contains(sign)) return null;
     if (isRealCol) return _navy;
-    if (!hasEval) return _redFill;
-    if (hit && sign == real) return _greenFill;
-    if (hit) return _greenSoft;
+    if (!hasEval) return isOficialCol ? _oficialFill : _redFill;
+    if (hit && sign == real) return isOficialCol ? _oficialFill : _greenFill;
+    if (hit) return isOficialCol ? _oficialSecondary : _greenSoft;
     return _redFill;
   }
 
@@ -600,12 +647,15 @@ class PdfExportService {
     String pron,
     String? real,
     bool isRealCol,
+    bool isOficialCol,
     bool hasEval,
     bool hit,
   ) {
-    if (!pron.contains(sign)) return _coralLight;
+    if (!pron.contains(sign)) return isOficialCol ? _oficialBorder : _coralLight;
     if (isRealCol || !hasEval) return PdfColors.white;
-    if (hit && sign != real) return PdfColor.fromHex('#14532D');
+    if (hit && sign != real) {
+      return isOficialCol ? _oficialText : PdfColor.fromHex('#14532D');
+    }
     return PdfColors.white;
   }
 
@@ -613,6 +663,7 @@ class PdfExportService {
     required String marcador,
     String? resultadoReal,
     required bool isRealColumn,
+    bool isOficialColumn = false,
   }) {
     final clean = marcador.trim().toUpperCase();
     final parts = clean.contains('-') ? clean.split('-') : const ['', ''];
@@ -621,15 +672,15 @@ class PdfExportService {
     final hasEval = !isRealColumn &&
         resultadoReal != null &&
         resultadoReal.trim().isNotEmpty;
-    final hit =
-        hasEval && clean == resultadoReal.trim().toUpperCase();
+    final hit = hasEval && clean == resultadoReal.trim().toUpperCase();
+    final borderCol = isOficialColumn ? _oficialBorder : _coral;
 
     pw.Widget row(String target) {
       return pw.Container(
         width: 54,
         height: 11,
         decoration: pw.BoxDecoration(
-          border: pw.Border.all(color: _coral, width: 0.6),
+          border: pw.Border.all(color: borderCol, width: 0.6),
         ),
         child: pw.Row(
           children: [
@@ -641,12 +692,18 @@ class PdfExportService {
                         ? (isRealColumn
                             ? _navy
                             : (hasEval
-                                ? (hit ? _greenFill : _redFill)
-                                : _redFill))
+                                ? (hit
+                                    ? (isOficialColumn
+                                        ? _oficialFill
+                                        : _greenFill)
+                                    : _redFill)
+                                : (isOficialColumn
+                                    ? _oficialFill
+                                    : _redFill)))
                         : null,
                     border: i > 0
                         ? pw.Border(
-                            left: pw.BorderSide(color: _coral, width: 0.4),
+                            left: pw.BorderSide(color: borderCol, width: 0.4),
                           )
                         : null,
                   ),
@@ -660,7 +717,7 @@ class PdfExportService {
                           : pw.FontWeight.normal,
                       color: target == const ['0', '1', '2', 'M'][i]
                           ? PdfColors.white
-                          : _coralLight,
+                          : (isOficialColumn ? _oficialBorder : _coralLight),
                     ),
                   ),
                 ),

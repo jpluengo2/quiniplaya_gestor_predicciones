@@ -1,53 +1,85 @@
-/// Estados estrictos de la máquina de estados de «La Quiniplaya».
+/// Estados estrictos de la máquina de estados lineal de «La Quiniplaya» (v2.0.0).
+/// Flujo obligatorio: Fase 1 -> Fase 2 -> Fase 3 (prohibido saltar Fase 2).
 enum JornadaEstado {
-  jornadaValidada,
-  prediccionValidada,
-  jornadaCerrada;
+  fase1Prediccion,
+  fase2OficialSellada,
+  fase3Cerrada;
 
   String get jsonValue {
     return switch (this) {
-      JornadaEstado.jornadaValidada => 'jornada_validada',
-      JornadaEstado.prediccionValidada => 'prediccion_validada',
-      JornadaEstado.jornadaCerrada => 'jornada_cerrada',
+      JornadaEstado.fase1Prediccion => 'fase1_prediccion',
+      JornadaEstado.fase2OficialSellada => 'fase2_oficial_sellada',
+      JornadaEstado.fase3Cerrada => 'fase3_cerrada',
     };
   }
 
   String get label {
     return switch (this) {
-      JornadaEstado.jornadaValidada => 'Alta validada',
-      JornadaEstado.prediccionValidada => 'Predicción sellada',
-      JornadaEstado.jornadaCerrada => 'Cerrada · Auditada',
+      JornadaEstado.fase1Prediccion => 'Fase 1: Predicción',
+      JornadaEstado.fase2OficialSellada => 'Fase 2: Sellada (Oficial)',
+      JornadaEstado.fase3Cerrada => 'Fase 3: Cerrada / Auditada',
     };
   }
 
   static JornadaEstado fromJsonValue(String? value) {
     return switch (value) {
-      'prediccion_validada' => JornadaEstado.prediccionValidada,
-      'jornada_cerrada' => JornadaEstado.jornadaCerrada,
-      _ => JornadaEstado.jornadaValidada,
+      'fase2_oficial_sellada' => JornadaEstado.fase2OficialSellada,
+      'fase3_cerrada' => JornadaEstado.fase3Cerrada,
+      _ => JornadaEstado.fase1Prediccion,
     };
   }
 }
 
-/// Constantes oficiales de estrategias del cuaderno JOBS.
+/// Constantes oficiales de estrategias del cuaderno JOBS y apuesta real de la peña.
 class EstrategiasJobs {
   static const String general = 'General';
   static const String standar5S = 'Standar-5S';
   static const String standar6S = 'Standar-6S';
   static const String alternativa = 'Alternativa';
+  static const String oficial = 'Oficial';
 
-  static const List<String> todas = [
+  /// Las 4 estrategias teóricas de Fase 1.
+  static const List<String> teoricas = [
     general,
     standar5S,
     standar6S,
     alternativa,
   ];
 
-  static const List<String> reducibles = [
+  /// Las 5 estrategias completas tras sellar Fase 2 (Oficial como 5ª columna).
+  static const List<String> conOficial = [
+    general,
+    standar5S,
+    standar6S,
+    alternativa,
+    oficial,
+  ];
+
+  /// Las 3 estrategias reducidas teóricas almacenadas en `03_reducciones/`.
+  static const List<String> reduciblesTeoricas = [
     standar5S,
     standar6S,
     alternativa,
   ];
+
+  /// Las 4 estrategias reducidas auditadas en Fase 3 (3 teóricas + Oficial).
+  static const List<String> reduciblesTodas = [
+    standar5S,
+    standar6S,
+    alternativa,
+    oficial,
+  ];
+
+  static String etiquetaColumna(String estrategia) {
+    return switch (estrategia) {
+      general => 'GENERAL',
+      standar5S => '5S',
+      standar6S => '6S',
+      alternativa => 'ALT.',
+      oficial => 'OFICIAL',
+      _ => estrategia.toUpperCase(),
+    };
+  }
 }
 
 /// Distribución de porcentajes por signo (1 / X / 2).
@@ -178,7 +210,127 @@ class PartidoQuiniela {
       };
 }
 
-/// Resultado real de un encuentro en Fase 2.
+/// Pronóstico de un partido (1..14) dentro de la apuesta definitiva «Oficial» (Fase 2).
+class PronosticoOficial {
+  final int orden;
+  final String signos;
+
+  const PronosticoOficial({
+    required this.orden,
+    required this.signos,
+  });
+
+  PronosticoOficial copyWith({int? orden, String? signos}) {
+    return PronosticoOficial(
+      orden: orden ?? this.orden,
+      signos: signos ?? this.signos,
+    );
+  }
+
+  factory PronosticoOficial.fromJson(Map<String, dynamic> json) {
+    return PronosticoOficial(
+      orden: (json['orden'] as num?)?.toInt() ?? 0,
+      signos: (json['signos'] ?? '').toString().trim().toUpperCase(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'orden': orden,
+        'signos': signos,
+      };
+}
+
+/// Apuesta definitiva sellada por la peña en administración (Fase 2 -> `04_oficial/`).
+class ApuestaOficial {
+  final String temporada;
+  final int numeroJornada;
+  final String estrategia;
+  final String sistema;
+  final int totalApuestas;
+  final double inversionEuros;
+  final List<PronosticoOficial> pronosticos;
+  final String pleno15;
+
+  const ApuestaOficial({
+    required this.temporada,
+    required this.numeroJornada,
+    this.estrategia = EstrategiasJobs.oficial,
+    required this.sistema,
+    required this.totalApuestas,
+    required this.inversionEuros,
+    required this.pronosticos,
+    required this.pleno15,
+  });
+
+  /// Devuelve el pronóstico oficial del partido `orden` (`1..14`) o `pleno15` para el `15`.
+  String signoDeOrden(int orden) {
+    if (orden == 15) return pleno15;
+    for (final p in pronosticos) {
+      if (p.orden == orden) return p.signos;
+    }
+    return '';
+  }
+
+  String get resumenCorto {
+    final eur = inversionEuros.toStringAsFixed(2).replaceAll('.', ',');
+    return '$sistema · $totalApuestas ap. · $eur €';
+  }
+
+  ApuestaOficial copyWith({
+    String? temporada,
+    int? numeroJornada,
+    String? estrategia,
+    String? sistema,
+    int? totalApuestas,
+    double? inversionEuros,
+    List<PronosticoOficial>? pronosticos,
+    String? pleno15,
+  }) {
+    return ApuestaOficial(
+      temporada: temporada ?? this.temporada,
+      numeroJornada: numeroJornada ?? this.numeroJornada,
+      estrategia: estrategia ?? this.estrategia,
+      sistema: sistema ?? this.sistema,
+      totalApuestas: totalApuestas ?? this.totalApuestas,
+      inversionEuros: inversionEuros ?? this.inversionEuros,
+      pronosticos: pronosticos ?? List<PronosticoOficial>.from(this.pronosticos),
+      pleno15: pleno15 ?? this.pleno15,
+    );
+  }
+
+  factory ApuestaOficial.fromJson(Map<String, dynamic> json) {
+    final rawPron = (json['pronosticos'] as List<dynamic>?) ?? const [];
+    final pronosticos = rawPron
+        .whereType<Map<String, dynamic>>()
+        .map(PronosticoOficial.fromJson)
+        .toList()
+      ..sort((a, b) => a.orden.compareTo(b.orden));
+
+    return ApuestaOficial(
+      temporada: (json['temporada'] ?? '').toString().trim(),
+      numeroJornada: (json['numeroJornada'] as num?)?.toInt() ?? 0,
+      estrategia: (json['estrategia'] ?? '').toString().trim(),
+      sistema: (json['sistema'] ?? '').toString().trim(),
+      totalApuestas: (json['totalApuestas'] as num?)?.toInt() ?? 0,
+      inversionEuros: (json['inversionEuros'] as num?)?.toDouble() ?? 0.0,
+      pronosticos: pronosticos,
+      pleno15: (json['pleno15'] ?? '').toString().trim().toUpperCase(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'temporada': temporada,
+        'numeroJornada': numeroJornada,
+        'estrategia': estrategia,
+        'sistema': sistema,
+        'totalApuestas': totalApuestas,
+        'inversionEuros': inversionEuros,
+        'pronosticos': pronosticos.map((p) => p.toJson()).toList(),
+        'pleno15': pleno15,
+      };
+}
+
+/// Resultado real de un encuentro en Fase 3.
 class ResultadoPartido {
   final int orden;
   final String signo;
@@ -322,35 +474,41 @@ class BalanceJornada {
       };
 }
 
-/// Información de un archivo `.txt` de reducción almacenado en `04_reducciones/`.
+/// Información de un archivo `.txt` de reducción almacenado en `03_reducciones/` o `04_oficial/`.
 class ReduccionArchivoInfo {
   final String estrategia;
   final String nombreArchivo;
   final String rutaArchivo;
   final List<String> lineas;
+  final bool esOficial;
 
   const ReduccionArchivoInfo({
     required this.estrategia,
     required this.nombreArchivo,
     required this.rutaArchivo,
     required this.lineas,
+    this.esOficial = false,
   });
 
   int get numeroApuestas => lineas.length;
   bool get estaVacio => lineas.isEmpty;
+  double get costeEstimadoEuros =>
+      double.parse((lineas.length * 0.75).toStringAsFixed(2));
 }
 
-/// Modelo completo de una jornada de «La Quiniplaya» (Fase 1 + cierre Fase 2).
+/// Modelo completo de una jornada de «La Quiniplaya» (protocolo de 3 Fases).
 class JornadaModel {
   final String temporada;
   final int numeroJornada;
   final String fechas;
   final List<PartidoQuiniela> partidos;
   final JornadaEstado estado;
-  final DateTime? fechaAlta;
   final DateTime? fechaPrediccion;
+  final DateTime? fechaSelladoOficial;
   final DateTime? fechaCierre;
   final List<String> archivosReduccion;
+  final ApuestaOficial? apuestaOficial;
+  final String? archivoReduccionOficial;
   final List<ResultadoPartido>? resultados;
   final List<CategoriaEscrutinio>? escrutinio;
   final BalanceJornada? balance;
@@ -360,11 +518,13 @@ class JornadaModel {
     required this.numeroJornada,
     required this.fechas,
     required this.partidos,
-    this.estado = JornadaEstado.jornadaValidada,
-    this.fechaAlta,
+    this.estado = JornadaEstado.fase1Prediccion,
     this.fechaPrediccion,
+    this.fechaSelladoOficial,
     this.fechaCierre,
     this.archivosReduccion = const [],
+    this.apuestaOficial,
+    this.archivoReduccionOficial,
     this.resultados,
     this.escrutinio,
     this.balance,
@@ -383,10 +543,28 @@ class JornadaModel {
   String get etiquetaCorta =>
       'J${numeroJornada.toString().padLeft(2, '0')} ($temporada)';
 
+  bool get tieneOficial => apuestaOficial != null;
+
   bool get tieneResultados =>
-      estado == JornadaEstado.jornadaCerrada &&
+      estado == JornadaEstado.fase3Cerrada &&
       resultados != null &&
       resultados!.isNotEmpty;
+
+  /// Estrategias a mostrar en el Boleto Maestro (4 en Fase 1, 5 desde Fase 2).
+  List<String> get estrategiasVisibles =>
+      tieneOficial ? EstrategiasJobs.conOficial : EstrategiasJobs.teoricas;
+
+  /// Balance específico de la apuesta oficial sellada por la peña.
+  BalanceEconomico? get balanceOficial =>
+      balance?.porEstrategia[EstrategiasJobs.oficial];
+
+  /// Devuelve el pronóstico efectivo de un partido para cualquiera de las 5 estrategias.
+  String pronosticoEfectivo(PartidoQuiniela partido, String estrategia) {
+    if (estrategia == EstrategiasJobs.oficial) {
+      return apuestaOficial?.signoDeOrden(partido.orden) ?? '';
+    }
+    return partido.pronosticoDe(estrategia);
+  }
 
   ResultadoPartido? resultadoDeOrden(int orden) {
     if (resultados == null) return null;
@@ -396,7 +574,7 @@ class JornadaModel {
     return null;
   }
 
-  /// Calcula el total de aciertos base (partidos 1..14) para una estrategia.
+  /// Calcula el total de aciertos base (partidos 1..14) para cualquiera de las 5 estrategias.
   int? aciertosBaseDe(String estrategia) {
     if (!tieneResultados) return null;
     var aciertos = 0;
@@ -405,7 +583,7 @@ class JornadaModel {
       final res = resultadoDeOrden(partido.orden);
       if (res != null &&
           res.aciertaPronostico(
-            partido.pronosticoDe(estrategia),
+            pronosticoEfectivo(partido, estrategia),
             esPleno15: false,
           )) {
         aciertos++;
@@ -426,7 +604,7 @@ class JornadaModel {
     final res15 = resultadoDeOrden(15);
     if (p15 == null || res15 == null) return null;
     return res15.aciertaPronostico(
-      p15.pronosticoDe(estrategia),
+      pronosticoEfectivo(p15, estrategia),
       esPleno15: true,
     );
   }
@@ -437,10 +615,12 @@ class JornadaModel {
     String? fechas,
     List<PartidoQuiniela>? partidos,
     JornadaEstado? estado,
-    DateTime? fechaAlta,
     DateTime? fechaPrediccion,
+    DateTime? fechaSelladoOficial,
     DateTime? fechaCierre,
     List<String>? archivosReduccion,
+    ApuestaOficial? apuestaOficial,
+    String? archivoReduccionOficial,
     List<ResultadoPartido>? resultados,
     List<CategoriaEscrutinio>? escrutinio,
     BalanceJornada? balance,
@@ -451,11 +631,14 @@ class JornadaModel {
       fechas: fechas ?? this.fechas,
       partidos: partidos ?? List<PartidoQuiniela>.from(this.partidos),
       estado: estado ?? this.estado,
-      fechaAlta: fechaAlta ?? this.fechaAlta,
       fechaPrediccion: fechaPrediccion ?? this.fechaPrediccion,
+      fechaSelladoOficial: fechaSelladoOficial ?? this.fechaSelladoOficial,
       fechaCierre: fechaCierre ?? this.fechaCierre,
       archivosReduccion:
           archivosReduccion ?? List<String>.from(this.archivosReduccion),
+      apuestaOficial: apuestaOficial ?? this.apuestaOficial,
+      archivoReduccionOficial:
+          archivoReduccionOficial ?? this.archivoReduccionOficial,
       resultados: resultados ?? this.resultados,
       escrutinio: escrutinio ?? this.escrutinio,
       balance: balance ?? this.balance,
@@ -469,6 +652,13 @@ class JornadaModel {
         .map(PartidoQuiniela.fromJson)
         .toList()
       ..sort((a, b) => a.orden.compareTo(b.orden));
+
+    ApuestaOficial? apuestaOficial;
+    if (json['apuestaOficial'] is Map<String, dynamic>) {
+      apuestaOficial = ApuestaOficial.fromJson(
+        json['apuestaOficial'] as Map<String, dynamic>,
+      );
+    }
 
     List<ResultadoPartido>? resultados;
     if (json['resultados'] is List<dynamic>) {
@@ -502,11 +692,15 @@ class JornadaModel {
       fechas: (json['fechas'] ?? '').toString().trim(),
       partidos: partidos,
       estado: JornadaEstado.fromJsonValue(json['estado']?.toString()),
-      fechaAlta: DateTime.tryParse(json['fechaAlta']?.toString() ?? ''),
       fechaPrediccion:
           DateTime.tryParse(json['fechaPrediccion']?.toString() ?? ''),
+      fechaSelladoOficial:
+          DateTime.tryParse(json['fechaSelladoOficial']?.toString() ?? ''),
       fechaCierre: DateTime.tryParse(json['fechaCierre']?.toString() ?? ''),
       archivosReduccion: rawReducciones.map((e) => e.toString()).toList(),
+      apuestaOficial: apuestaOficial,
+      archivoReduccionOficial:
+          json['archivoReduccionOficial']?.toString().trim(),
       resultados: resultados,
       escrutinio: escrutinio,
       balance: balance,
@@ -521,17 +715,24 @@ class JornadaModel {
       'estado': estado.jsonValue,
       'partidos': partidos.map((p) => p.toJson()).toList(),
     };
-    if (fechaAlta != null) {
-      map['fechaAlta'] = fechaAlta!.toIso8601String();
-    }
     if (fechaPrediccion != null) {
       map['fechaPrediccion'] = fechaPrediccion!.toIso8601String();
+    }
+    if (fechaSelladoOficial != null) {
+      map['fechaSelladoOficial'] = fechaSelladoOficial!.toIso8601String();
     }
     if (fechaCierre != null) {
       map['fechaCierre'] = fechaCierre!.toIso8601String();
     }
     if (archivosReduccion.isNotEmpty) {
       map['archivosReduccion'] = archivosReduccion;
+    }
+    if (apuestaOficial != null) {
+      map['apuestaOficial'] = apuestaOficial!.toJson();
+    }
+    if (archivoReduccionOficial != null &&
+        archivoReduccionOficial!.isNotEmpty) {
+      map['archivoReduccionOficial'] = archivoReduccionOficial;
     }
     if (resultados != null) {
       map['resultados'] = resultados!.map((r) => r.toJson()).toList();

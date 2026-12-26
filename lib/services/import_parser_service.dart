@@ -1,8 +1,11 @@
 import 'dart:convert';
 
 import '../models/jornada_model.dart';
+import 'auditoria_txt_service.dart';
 
-/// Resultado de validar/parsear el JSON de Alta de Jornada (Fase 1).
+export 'auditoria_txt_service.dart' show AuditoriaCruzadaResultado;
+
+/// Resultado de validar/parsear el JSON de Fase 1 (Alta + Predicción).
 class AltaParseResult {
   final JornadaModel? jornada;
   final List<String> errors;
@@ -17,7 +20,7 @@ class AltaParseResult {
   bool get isValid => jornada != null && errors.isEmpty;
 }
 
-/// Resultado de validar un archivo auxiliar `.txt` de reducción.
+/// Resultado de validar un archivo `.txt` de reducción (Fase 1 teórica o Fase 2 Oficial).
 class ReduccionParseResult {
   final String fileName;
   final String estrategiaSugerida;
@@ -36,10 +39,29 @@ class ReduccionParseResult {
   });
 
   int get numeroLineas => lineasValidas.length;
-  bool get isValid => errors.isEmpty;
+  double get costeEstimadoEuros => double.parse(
+        (lineasValidas.length * ImportParserService.costePorApuestaEuros)
+            .toStringAsFixed(2),
+      );
+  bool get isValid => errors.isEmpty && !estaVacio;
 }
 
-/// Resultado de validar/parsear el JSON de Cierre Post-Jornada (Fase 2).
+/// Resultado de validar/parsear el JSON de Apuesta Definitiva «Oficial» (Fase 2).
+class OficialParseResult {
+  final ApuestaOficial? apuesta;
+  final List<String> errors;
+  final List<String> warnings;
+
+  const OficialParseResult({
+    this.apuesta,
+    this.errors = const [],
+    this.warnings = const [],
+  });
+
+  bool get isValid => apuesta != null && errors.isEmpty;
+}
+
+/// Resultado de validar/parsear el JSON de Cierre Post-Jornada (Fase 3).
 class CierreParseResult {
   final String? temporada;
   final int? numeroJornada;
@@ -62,34 +84,6 @@ class CierreParseResult {
   bool get isValid => errors.isEmpty && resultados.length == 15;
 }
 
-/// Resultado de la auditoría cruzada local de un archivo `.txt` frente al resultado real.
-class AuditoriaCruzadaResultado {
-  final String estrategia;
-  final int totalApuestas;
-  final Map<int, int> aciertosPorCategoria;
-  final double inversionCalculada;
-  final double premiosCalculados;
-  final double beneficioCalculado;
-  final double roiCalculado;
-  final double? premiosDeclaradosJson;
-  final double? diferenciaVsJson;
-
-  const AuditoriaCruzadaResultado({
-    required this.estrategia,
-    required this.totalApuestas,
-    required this.aciertosPorCategoria,
-    required this.inversionCalculada,
-    required this.premiosCalculados,
-    required this.beneficioCalculado,
-    required this.roiCalculado,
-    this.premiosDeclaradosJson,
-    this.diferenciaVsJson,
-  });
-
-  bool get coincideConJson =>
-      diferenciaVsJson == null || diferenciaVsJson!.abs() < 0.02;
-}
-
 /// Bloque de texto extraído desde el portapapeles (cercado Markdown o texto plano).
 class ExtractedTextBlock {
   final String suggestedName;
@@ -101,14 +95,30 @@ class ExtractedTextBlock {
   });
 }
 
-/// Servicio encargado de extraer, validar y auditar entradas JSON, Markdown y `.txt`.
+/// Servicio encargado de extraer y validar entradas JSON, Markdown y `.txt`
+/// de las 3 fases del protocolo de «La Quiniplaya».
 class ImportParserService {
-  static const double costePorApuestaEuros = 0.75;
+  static const double costePorApuestaEuros =
+      AuditoriaTxtService.costePorApuestaEuros;
+
+  static const Set<String> signosValidos14 = {
+    '1',
+    'X',
+    '2',
+    '1X',
+    '12',
+    'X2',
+    '1X2',
+  };
+
   static final RegExp _signos14Regex = RegExp(r'^[1X2]{14}$');
+  static final RegExp _pleno15Regex = RegExp(r'^[012M]-[012M]$');
   static final RegExp _fencedBlockRegex = RegExp(
     r'```([a-zA-Z0-9_-]*)\r?\n([\s\S]*?)```',
     multiLine: true,
   );
+
+  final AuditoriaTxtService _auditoriaService = AuditoriaTxtService();
 
   /// Extrae el bloque JSON desde texto plano o respuesta cercada ` ```json ... ``` `.
   String extractJsonBlock(String raw) {
@@ -143,10 +153,16 @@ class ImportParserService {
         return body;
       }
     }
+
+    // Si hay bloques cercados (ej. respuesta combinada de Gemini) pero sin etiqueta `markdown`,
+    // evitar devolver JSON o bloques `.txt` como si fueran el informe Markdown.
+    if (_fencedBlockRegex.hasMatch(trimmed)) {
+      return '';
+    }
     return trimmed;
   }
 
-  /// Extrae posibles bloques `.txt` de reducción desde un pegado del portapapeles.
+  /// Extrae bloques `.txt` de reducción desde un pegado del portapapeles.
   List<ExtractedTextBlock> extractReduccionBlocks(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return const [];
@@ -159,7 +175,7 @@ class ImportParserService {
       final body = (match.group(2) ?? '').trim();
       if (lang == 'json' || lang == 'markdown' || lang == 'md') continue;
 
-      final prefixWindowStart = (match.start - 180).clamp(0, match.start);
+      final prefixWindowStart = (match.start - 220).clamp(0, match.start);
       final headerContext = trimmed.substring(prefixWindowStart, match.start);
       final estrategia = detectEstrategiaFromName(headerContext);
       final name = estrategia != null
@@ -194,9 +210,13 @@ class ImportParserService {
     return lines.every((l) => _signos14Regex.hasMatch(l));
   }
 
-  /// Detecta la estrategia JOBS a partir del nombre de archivo o contexto previo.
+  /// Detecta la estrategia JOBS (o `Oficial`) a partir del nombre de archivo o cabecera previa.
+  /// Se prioriza `Oficial` antes de `5S`/`6S` por si el contexto menciona el sistema (ej. `Oficial 5S-7D-2T`).
   String? detectEstrategiaFromName(String text) {
     final lower = text.toLowerCase();
+    if (lower.contains('oficial')) {
+      return EstrategiasJobs.oficial;
+    }
     if (lower.contains('standar-5s') ||
         lower.contains('standar_5s') ||
         lower.contains('5s')) {
@@ -216,7 +236,7 @@ class ImportParserService {
     return null;
   }
 
-  /// Parsea y valida el JSON de Alta de Jornada (Fase 1).
+  /// Parsea y valida el JSON de Fase 1 (Alta + Predicción con las 4 estrategias teóricas).
   AltaParseResult parseAltaJornadaJson(
     String raw, {
     String? fallbackTemporada,
@@ -227,7 +247,7 @@ class ImportParserService {
     final jsonText = extractJsonBlock(raw);
     if (jsonText.isEmpty) {
       return const AltaParseResult(
-        errors: ['El contenido JSON está vacío.'],
+        errors: ['El contenido JSON de Fase 1 está vacío.'],
       );
     }
 
@@ -236,7 +256,7 @@ class ImportParserService {
       decoded = jsonDecode(jsonText);
     } on FormatException catch (e) {
       return AltaParseResult(
-        errors: ['JSON con sintaxis inválida: ${e.message}'],
+        errors: ['JSON de Fase 1 con sintaxis inválida: ${e.message}'],
       );
     }
 
@@ -261,13 +281,13 @@ class ImportParserService {
     warnings.addAll(validation.warnings);
 
     return AltaParseResult(
-      jornada: jornada.copyWith(estado: JornadaEstado.jornadaValidada),
+      jornada: jornada.copyWith(estado: JornadaEstado.fase1Prediccion),
       errors: errors,
       warnings: warnings,
     );
   }
 
-  /// Valida un objeto `JornadaModel` antes de sellar el alta (también usado tras edición manual).
+  /// Valida un objeto `JornadaModel` antes de sellar Fase 1 (también usado tras edición manual).
   ({List<String> errors, List<String> warnings}) validateJornadaAlta(
     JornadaModel jornada,
   ) {
@@ -299,7 +319,9 @@ class ImportParserService {
         );
       }
       if (p.local.trim().isEmpty || p.visitante.trim().isEmpty) {
-        errors.add('Partido ${p.orden}: faltan nombres de equipo local o visitante.');
+        errors.add(
+          'Partido ${p.orden}: faltan nombres de equipo local o visitante.',
+        );
       }
       if (p.diaHora.trim().isEmpty) {
         warnings.add('Partido ${p.orden}: falta el horario corto (diaHora).');
@@ -319,7 +341,7 @@ class ImportParserService {
         );
       }
 
-      for (final estrategia in EstrategiasJobs.todas) {
+      for (final estrategia in EstrategiasJobs.teoricas) {
         if (!p.pronosticos.containsKey(estrategia) ||
             (p.pronosticos[estrategia]?.trim().isEmpty ?? true)) {
           errors.add(
@@ -332,17 +354,16 @@ class ImportParserService {
     return (errors: errors, warnings: warnings);
   }
 
-  /// Valida un archivo auxiliar `.txt` de reducción según las reglas acordadas:
-  /// - Cualquier número de líneas (incluso 0).
-  /// - Si está vacío se informa explícitamente para validación manual.
-  /// - Cada línea no vacía debe tener exactamente 14 signos válidos en [1, X, 2].
+  /// Valida un archivo `.txt` de reducción:
+  /// - Debe contener al menos 1 línea válida.
+  /// - Cada línea no vacía debe tener exactamente 14 signos válidos en `[1, X, 2]` en mayúsculas.
+  /// - No lanza advertencias por volumen de apuestas (informa el total exacto al usuario).
   ReduccionParseResult validateReduccionTxt({
     required String fileName,
     required String content,
     String? estrategiaOverride,
   }) {
     final errors = <String>[];
-    final warnings = <String>[];
     final validLines = <String>[];
 
     final rawLines = content.split(RegExp(r'\r?\n'));
@@ -361,8 +382,8 @@ class ImportParserService {
 
     final estaVacio = validLines.isEmpty && errors.isEmpty;
     if (estaVacio) {
-      warnings.add(
-        'El archivo "$fileName" está vacío (0 líneas de reducción). Puedes confirmarlo si es intencionado.',
+      errors.add(
+        'El archivo "$fileName" está vacío (se requiere al menos 1 columna válida de 14 signos).',
       );
     }
 
@@ -377,11 +398,189 @@ class ImportParserService {
       lineasValidas: validLines,
       estaVacio: estaVacio,
       errors: errors,
+    );
+  }
+
+  /// Parsea y valida el JSON de Fase 2 (Apuesta Definitiva «Oficial»).
+  OficialParseResult parseApuestaOficialJson(
+    String raw, {
+    required JornadaModel jornadaObjetivo,
+  }) {
+    final jsonText = extractJsonBlock(raw);
+    if (jsonText.isEmpty) {
+      return const OficialParseResult(
+        errors: ['El contenido JSON de la apuesta Oficial está vacío.'],
+      );
+    }
+
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(jsonText);
+    } on FormatException catch (e) {
+      return OficialParseResult(
+        errors: ['JSON de Fase 2 con sintaxis inválida: ${e.message}'],
+      );
+    }
+
+    if (decoded is! Map<String, dynamic>) {
+      return const OficialParseResult(
+        errors: ['El JSON de apuesta Oficial debe contener un objeto raíz {}.'],
+      );
+    }
+
+    final apuesta = ApuestaOficial.fromJson(decoded);
+    final val = validateApuestaOficial(
+      apuesta,
+      jornadaObjetivo: jornadaObjetivo,
+    );
+
+    return OficialParseResult(
+      apuesta: apuesta,
+      errors: val.errors,
+      warnings: val.warnings,
+    );
+  }
+
+  /// Valida un objeto `ApuestaOficial` (tanto recién parseado como tras edición manual).
+  ({List<String> errors, List<String> warnings}) validateApuestaOficial(
+    ApuestaOficial apuesta, {
+    required JornadaModel jornadaObjetivo,
+  }) {
+    final errors = <String>[];
+    final warnings = <String>[];
+
+    if (apuesta.estrategia != EstrategiasJobs.oficial) {
+      errors.add(
+        'El campo "estrategia" debe ser exactamente "Oficial" (encontrado: "${apuesta.estrategia}").',
+      );
+    }
+    if (apuesta.temporada.trim().isEmpty) {
+      errors.add('La temporada es obligatoria en el JSON de Fase 2.');
+    } else if (apuesta.temporada.trim() != jornadaObjetivo.temporada.trim()) {
+      warnings.add(
+        'La temporada del JSON (${apuesta.temporada}) difiere de la jornada seleccionada (${jornadaObjetivo.temporada}).',
+      );
+    }
+    if (apuesta.numeroJornada != jornadaObjetivo.numeroJornada) {
+      errors.add(
+        'El JSON corresponde a la Jornada ${apuesta.numeroJornada}, pero la jornada seleccionada es la ${jornadaObjetivo.numeroJornada}.',
+      );
+    }
+    if (apuesta.sistema.trim().isEmpty) {
+      errors.add('El campo "sistema" no puede estar vacío (ej. "5S-7D-2T").');
+    }
+    if (apuesta.totalApuestas <= 0) {
+      errors.add('El campo "totalApuestas" debe ser un entero mayor que 0.');
+    } else {
+      final expectedCost = double.parse(
+        (apuesta.totalApuestas * costePorApuestaEuros).toStringAsFixed(2),
+      );
+      if ((apuesta.inversionEuros - expectedCost).abs() > 0.01) {
+        errors.add(
+          'Inversión inconsistente: ${apuesta.totalApuestas} apuestas × 0,75 € = '
+          '${expectedCost.toStringAsFixed(2)} € (declarado: ${apuesta.inversionEuros.toStringAsFixed(2)} €).',
+        );
+      }
+    }
+
+    if (apuesta.pronosticos.length != 14) {
+      errors.add(
+        'El bloque "pronosticos" debe contener exactamente 14 partidos (encontrados: ${apuesta.pronosticos.length}).',
+      );
+    }
+
+    for (var i = 0; i < apuesta.pronosticos.length; i++) {
+      final item = apuesta.pronosticos[i];
+      final expectedOrden = i + 1;
+      if (item.orden != expectedOrden) {
+        errors.add(
+          'Los pronósticos de Oficial deben ir numerados del 1 al 14 (posición $expectedOrden tiene orden ${item.orden}).',
+        );
+      }
+      if (!signosValidos14.contains(item.signos.toUpperCase())) {
+        errors.add(
+          'Partido ${item.orden}: signo inválido "${item.signos}" (permitidos: 1, X, 2, 1X, 12, X2, 1X2).',
+        );
+      }
+    }
+
+    final cleanP15 = apuesta.pleno15.trim().toUpperCase();
+    if (cleanP15.isNotEmpty && !_pleno15Regex.hasMatch(cleanP15)) {
+      errors.add(
+        'El campo "pleno15" tiene formato inválido "$cleanP15" (ej. "1-1", "2-0", "M-1").',
+      );
+    }
+
+    return (errors: errors, warnings: warnings);
+  }
+
+  /// Valida el `.txt` oficial frente al `oficial.json`:
+  /// 1) 14 signos válidos `[1, X, 2]` por línea.
+  /// 2) Exactamente `apuestaOficial.totalApuestas` líneas.
+  /// 3) Coherencia signo a signo entre cada línea del `.txt` y los signos declarados en `oficial.json`.
+  ReduccionParseResult validateReduccionOficialContraJson({
+    required String fileName,
+    required String content,
+    required ApuestaOficial? apuestaOficial,
+  }) {
+    final base = validateReduccionTxt(
+      fileName: fileName,
+      content: content,
+      estrategiaOverride: EstrategiasJobs.oficial,
+    );
+
+    if (apuestaOficial == null) {
+      return base;
+    }
+
+    final errors = List<String>.from(base.errors);
+    final warnings = List<String>.from(base.warnings);
+
+    if (apuestaOficial.totalApuestas > 0 &&
+        base.lineasValidas.length != apuestaOficial.totalApuestas) {
+      errors.add(
+        'El archivo "$fileName" tiene ${base.lineasValidas.length} líneas, '
+        'pero el JSON Oficial declara ${apuestaOficial.totalApuestas} apuestas.',
+      );
+    }
+
+    if (apuestaOficial.pronosticos.length == 14) {
+      var mismatchCount = 0;
+      for (var lineIdx = 0; lineIdx < base.lineasValidas.length; lineIdx++) {
+        final col = base.lineasValidas[lineIdx];
+        for (var pos = 0; pos < 14; pos++) {
+          final allowed = apuestaOficial.signoDeOrden(pos + 1).toUpperCase();
+          if (allowed.isEmpty) continue;
+          final sign = col[pos];
+          if (!allowed.contains(sign)) {
+            mismatchCount++;
+            if (mismatchCount <= 8) {
+              errors.add(
+                'Coherencia JSON/.txt — Línea ${lineIdx + 1}, partido ${pos + 1}: '
+                'el signo "$sign" del .txt no está incluido en Oficial ("$allowed").',
+              );
+            }
+          }
+        }
+      }
+      if (mismatchCount > 8) {
+        errors.add(
+          '... y ${mismatchCount - 8} discrepancias adicionales entre oficial.json y $fileName.',
+        );
+      }
+    }
+
+    return ReduccionParseResult(
+      fileName: base.fileName,
+      estrategiaSugerida: EstrategiasJobs.oficial,
+      lineasValidas: base.lineasValidas,
+      estaVacio: base.estaVacio,
+      errors: errors,
       warnings: warnings,
     );
   }
 
-  /// Parsea y valida el JSON de cierre Post-Jornada (Fase 2).
+  /// Parsea y valida el JSON de cierre Post-Jornada (Fase 3 — 5 Estrategias).
   CierreParseResult parseCierreResultadosJson(
     String raw, {
     required JornadaModel jornadaObjetivo,
@@ -481,8 +680,17 @@ class ImportParserService {
     if (decoded['balance'] is Map<String, dynamic>) {
       balance =
           BalanceJornada.fromJson(decoded['balance'] as Map<String, dynamic>);
+      for (final est in EstrategiasJobs.reduciblesTodas) {
+        if (!balance.porEstrategia.containsKey(est)) {
+          errors.add(
+            'Falta el balance obligatorio de la estrategia "$est" en "balance.porEstrategia".',
+          );
+        }
+      }
     } else {
-      warnings.add('No se incluyó el bloque "balance" en el JSON.');
+      errors.add(
+        'Falta el bloque obligatorio "balance" (con "global" y "porEstrategia" para las 4 reducidas).',
+      );
     }
 
     return CierreParseResult(
@@ -496,81 +704,22 @@ class ImportParserService {
     );
   }
 
-  /// Cruza localmente las columnas de un archivo `.txt` frente a los 14 resultados reales
-  /// y el escrutinio oficial SELAE para contrastar premios y ROI.
+  /// Delega la auditoría cruzada local en `AuditoriaTxtService`.
   AuditoriaCruzadaResultado auditarReduccionLocal({
     required String estrategia,
     required List<String> columnas,
     required List<ResultadoPartido> resultados,
     required List<CategoriaEscrutinio> escrutinio,
     BalanceEconomico? balanceDeclarado,
+    bool? esOficial,
   }) {
-    final signosReales = List<String>.filled(14, '');
-    for (final res in resultados) {
-      if (res.orden >= 1 && res.orden <= 14) {
-        signosReales[res.orden - 1] = res.signo.toUpperCase();
-      }
-    }
-
-    final conteo = <int, int>{14: 0, 13: 0, 12: 0, 11: 0, 10: 0};
-    for (final col in columnas) {
-      final clean = col.trim().toUpperCase();
-      if (clean.length != 14) continue;
-      var aciertos = 0;
-      for (var i = 0; i < 14; i++) {
-        if (clean[i] == signosReales[i]) {
-          aciertos++;
-        }
-      }
-      if (aciertos >= 10) {
-        conteo[aciertos] = (conteo[aciertos] ?? 0) + 1;
-      }
-    }
-
-    double premioPorAciertos(int aciertos) {
-      final token = '$aciertos aciertos';
-      for (final cat in escrutinio) {
-        final lower = cat.categoria.toLowerCase();
-        if (lower.contains(token) ||
-            (aciertos == 14 && lower.contains('1ª')) ||
-            (aciertos == 13 && lower.contains('2ª')) ||
-            (aciertos == 12 && lower.contains('3ª')) ||
-            (aciertos == 11 && lower.contains('4ª')) ||
-            (aciertos == 10 && lower.contains('5ª'))) {
-          return cat.premioEuros;
-        }
-      }
-      return 0.0;
-    }
-
-    var premios = 0.0;
-    for (final aciertos in [14, 13, 12, 11, 10]) {
-      premios += (conteo[aciertos] ?? 0) * premioPorAciertos(aciertos);
-    }
-    premios = double.parse(premios.toStringAsFixed(2));
-
-    final inversion =
-        double.parse((columnas.length * costePorApuestaEuros).toStringAsFixed(2));
-    final beneficio = double.parse((premios - inversion).toStringAsFixed(2));
-    final roi = inversion > 0
-        ? double.parse(((beneficio / inversion) * 100).toStringAsFixed(2))
-        : 0.0;
-
-    final declared = balanceDeclarado?.premiosEuros;
-    final diff = declared != null
-        ? double.parse((premios - declared).toStringAsFixed(2))
-        : null;
-
-    return AuditoriaCruzadaResultado(
+    return _auditoriaService.auditarReduccionLocal(
       estrategia: estrategia,
-      totalApuestas: columnas.length,
-      aciertosPorCategoria: conteo,
-      inversionCalculada: inversion,
-      premiosCalculados: premios,
-      beneficioCalculado: beneficio,
-      roiCalculado: roi,
-      premiosDeclaradosJson: declared,
-      diferenciaVsJson: diff,
+      columnas: columnas,
+      resultados: resultados,
+      escrutinio: escrutinio,
+      balanceDeclarado: balanceDeclarado,
+      esOficial: esOficial,
     );
   }
 }

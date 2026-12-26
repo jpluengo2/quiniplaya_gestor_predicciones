@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/jornada_model.dart';
+import '../services/auditoria_txt_service.dart';
 import '../services/import_parser_service.dart';
 import '../services/local_storage_service.dart';
 
-/// Proveedor global de estado de «La Quiniplaya».
-/// Coordina preferencias persistentes, jornadas locales, máquina interna de 3 estados,
-/// lectura de informes Markdown / reducciones `.txt` y auditoría local cruzada.
+/// Proveedor global de estado de «La Quiniplaya» (v2.0.0 — Protocolo de 3 Fases).
+/// Coordina preferencias persistentes, jornadas locales en 6 carpetas cronológicas,
+/// máquina lineal estricta (Fase 1 -> Fase 2 Oficial -> Fase 3 Cerrada),
+/// lectura de informes Markdown / reducciones `.txt` y auditoría local cruzada de 4 `.txt`.
 class QuiniplayaProvider extends ChangeNotifier {
   static const String _darkModePrefKey = 'quiniplaya_dark_mode';
   static const String _temporadaPrefKey = 'quiniplaya_temporada_activa';
@@ -16,6 +18,7 @@ class QuiniplayaProvider extends ChangeNotifier {
 
   final LocalStorageService _storage;
   final ImportParserService _parser;
+  final AuditoriaTxtService _auditoriaService;
   final bool _useCustomInjectedStorage;
 
   ThemeMode _themeMode = ThemeMode.light;
@@ -38,9 +41,11 @@ class QuiniplayaProvider extends ChangeNotifier {
   QuiniplayaProvider({
     LocalStorageService? storageService,
     ImportParserService? parserService,
+    AuditoriaTxtService? auditoriaService,
     bool autoInitialize = true,
   })  : _storage = storageService ?? LocalStorageService(),
         _parser = parserService ?? ImportParserService(),
+        _auditoriaService = auditoriaService ?? AuditoriaTxtService(),
         _useCustomInjectedStorage = storageService != null {
     if (autoInitialize) {
       initialize();
@@ -68,12 +73,15 @@ class QuiniplayaProvider extends ChangeNotifier {
 
   ImportParserService get parser => _parser;
   LocalStorageService get storage => _storage;
+  AuditoriaTxtService get auditoriaService => _auditoriaService;
 
-  bool get puedeImportarPrediccion =>
-      _selectedJornada?.estado == JornadaEstado.jornadaValidada;
+  /// Solo permite sellar Fase 2 (Oficial) cuando la jornada está en Fase 1.
+  bool get puedeImportarOficial =>
+      _selectedJornada?.estado == JornadaEstado.fase1Prediccion;
 
+  /// Prohibido saltar de Fase 1 a Fase 3: solo habilitado tras sellar Fase 2 (Oficial).
   bool get puedeImportarResultados =>
-      _selectedJornada?.estado == JornadaEstado.prediccionValidada;
+      _selectedJornada?.estado == JornadaEstado.fase2OficialSellada;
 
   bool get tienePrediccionDisponible =>
       _selectedJornada != null &&
@@ -82,7 +90,7 @@ class QuiniplayaProvider extends ChangeNotifier {
 
   bool get tieneAuditoriaDisponible =>
       _selectedJornada != null &&
-      _selectedJornada!.estado == JornadaEstado.jornadaCerrada &&
+      _selectedJornada!.estado == JornadaEstado.fase3Cerrada &&
       _resultadosMarkdown != null &&
       _resultadosMarkdown!.trim().isNotEmpty;
 
@@ -154,11 +162,9 @@ class QuiniplayaProvider extends ChangeNotifier {
     _prediccionCache.clear();
     _resultadosCache.clear();
     for (final j in _jornadas) {
-      if (j.estado != JornadaEstado.jornadaValidada) {
-        final pred = await _storage.readPrediccionMarkdown(j);
-        if (pred != null) _prediccionCache[j.idUnico] = pred;
-      }
-      if (j.estado == JornadaEstado.jornadaCerrada) {
+      final pred = await _storage.readPrediccionMarkdown(j);
+      if (pred != null) _prediccionCache[j.idUnico] = pred;
+      if (j.estado == JornadaEstado.fase3Cerrada) {
         final res = await _storage.readResultadosMarkdown(j);
         if (res != null) _resultadosCache[j.idUnico] = res;
       }
@@ -198,21 +204,10 @@ class QuiniplayaProvider extends ChangeNotifier {
       return;
     }
 
-    final results = <AuditoriaCruzadaResultado>[];
-    for (final red in _reduccionesActuales) {
-      final balanceDeclarado =
-          jornada.balance?.porEstrategia[red.estrategia];
-      results.add(
-        _parser.auditarReduccionLocal(
-          estrategia: red.estrategia,
-          columnas: red.lineas,
-          resultados: jornada.resultados!,
-          escrutinio: jornada.escrutinio ?? const [],
-          balanceDeclarado: balanceDeclarado,
-        ),
-      );
-    }
-    _auditoriaCruzada = results;
+    _auditoriaCruzada = _auditoriaService.auditarJornada(
+      jornada: jornada,
+      reducciones: _reduccionesActuales,
+    );
   }
 
   bool existsJornada(String temporada, int numeroJornada) {
@@ -220,65 +215,75 @@ class QuiniplayaProvider extends ChangeNotifier {
     return _jornadas.any((j) => j.idUnico == targetId);
   }
 
-  /// Acción 1: Sella el alta de jornada.
-  Future<JornadaModel> confirmarAltaJornada(JornadaModel jornada) async {
-    if (existsJornada(jornada.temporada, jornada.numeroJornada)) {
-      throw StateError(
-        'Ya existe la ${jornada.etiquetaCorta} en el repositorio. '
-        'Si necesitas corregirla, utiliza "Borrar jornada" en el menú Operaciones.',
-      );
-    }
-    final saved = await _storage.saveAltaJornada(jornada);
-    await reloadJornadas(selectIdUnico: saved.idUnico);
-    return saved;
-  }
-
-  /// Acción 2: Sella el informe técnico `.md` y archivos `.txt`.
-  Future<JornadaModel> confirmarPrediccionYReducciones({
+  /// Fase 1: Sella Alta JSON (`01_jornadas/`), Informe Predicción `.md` (`02_predicciones/`)
+  /// y las 3 reducciones teóricas `.txt` (`03_reducciones/`).
+  Future<JornadaModel> confirmarFase1Prediccion({
     required JornadaModel jornada,
     required String prediccionMarkdown,
     required List<ReduccionArchivoInput> reducciones,
   }) async {
-    if (jornada.estado != JornadaEstado.jornadaValidada) {
+    if (existsJornada(jornada.temporada, jornada.numeroJornada)) {
       throw StateError(
-        'La ${jornada.etiquetaCorta} ya dispone del informe de predicción cargado. '
-        'No se permiten nuevas subidas sobre esta fase.',
+        'Ya existe la ${jornada.etiquetaCorta} en el repositorio. '
+        'Si necesitas corregirla, utiliza "Borrar jornada seleccionada" en el menú Operaciones.',
       );
     }
-    final updated = await _storage.savePrediccionYReducciones(
+    final saved = await _storage.saveFase1Prediccion(
       jornada: jornada,
       prediccionMarkdown: prediccionMarkdown,
       reducciones: reducciones,
+    );
+    await reloadJornadas(selectIdUnico: saved.idUnico);
+    return saved;
+  }
+
+  /// Fase 2: Sella la apuesta definitiva `Oficial` (`04_oficial/oficial.json` + `.txt`).
+  Future<JornadaModel> confirmarFase2Oficial({
+    required JornadaModel jornada,
+    required ApuestaOficial apuestaOficial,
+    required List<String> lineasOficial,
+  }) async {
+    if (jornada.estado != JornadaEstado.fase1Prediccion) {
+      throw StateError(
+        'La ${jornada.etiquetaCorta} ya tiene sellada la apuesta Oficial o está cerrada. '
+        'No se permiten nuevas subidas sobre Fase 2.',
+      );
+    }
+    final updated = await _storage.saveFase2Oficial(
+      jornada: jornada,
+      apuestaOficial: apuestaOficial,
+      lineasOficial: lineasOficial,
     );
     await reloadJornadas(selectIdUnico: updated.idUnico);
     return updated;
   }
 
-  /// Acción 3: Sella resultados reales, escrutinio e informe de auditoría post-jornada.
-  Future<JornadaModel> confirmarCierreResultados({
+  /// Fase 3: Sella resultados reales, escrutinio e informe de auditoría post-jornada.
+  /// Bloquea estrictamente cualquier intento de transición directa desde Fase 1.
+  Future<JornadaModel> confirmarFase3Cierre({
     required JornadaModel jornada,
     required List<ResultadoPartido> resultados,
     required List<CategoriaEscrutinio> escrutinio,
     required BalanceJornada? balance,
-    required String resultadosMarkdown,
+    required String auditoriaMarkdown,
   }) async {
-    if (jornada.estado != JornadaEstado.prediccionValidada) {
+    if (jornada.estado != JornadaEstado.fase2OficialSellada) {
       throw StateError(
-        'Para cargar resultados y auditoría de la ${jornada.etiquetaCorta} primero debes importar su predicción.',
+        'Para cerrar la ${jornada.etiquetaCorta} (Fase 3) primero debes sellar la apuesta definitiva Oficial (Fase 2).',
       );
     }
-    final closed = await _storage.saveCierreJornada(
+    final closed = await _storage.saveFase3Cierre(
       jornada: jornada,
       resultados: resultados,
       escrutinio: escrutinio,
       balance: balance,
-      resultadosMarkdown: resultadosMarkdown,
+      auditoriaMarkdown: auditoriaMarkdown,
     );
     await reloadJornadas(selectIdUnico: closed.idUnico);
     return closed;
   }
 
-  /// Borra una jornada completa junto con todos sus archivos en las 5 carpetas.
+  /// Borra una jornada completa junto con todos sus archivos en las 6 carpetas.
   Future<int> borrarJornadaCompleta(JornadaModel jornada) async {
     final deletedCount = await _storage.deleteJornadaComplete(jornada);
     await reloadJornadas();

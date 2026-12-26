@@ -1,9 +1,9 @@
-; Script de instalador Inno Setup 6 para La Quiniplaya: Gestor de Predicciones v1.1.1
+; Script de instalador Inno Setup 6 para La Quiniplaya: Gestor de Predicciones v2.0.0
 ; Compilar con:
 ;   ISCC.exe windows\installer\la_quiniplaya.iss
 
 #define MyAppName "La Quiniplaya — Gestor de Predicciones"
-#define MyAppVersion "1.1.1"
+#define MyAppVersion "2.0.0"
 #define MyAppPublisher "La Quiniplaya"
 #define MyAppExeName "La_Quiniplaya_Gestor_de_Predicciones.exe"
 #define MyReleaseDir "..\..\build\windows\x64\runner\Release"
@@ -36,13 +36,14 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Dirs]
-; Estructura operativa común de las 5 carpetas del repositorio local
+; Estructura cronológica de las 6 carpetas del repositorio local (v2.0.0)
 Name: "{app}\repositorio_quiniplaya"; Permissions: users-modify
 Name: "{app}\repositorio_quiniplaya\01_jornadas"; Permissions: users-modify
 Name: "{app}\repositorio_quiniplaya\02_predicciones"; Permissions: users-modify
-Name: "{app}\repositorio_quiniplaya\03_resultados"; Permissions: users-modify
-Name: "{app}\repositorio_quiniplaya\04_reducciones"; Permissions: users-modify
-Name: "{app}\repositorio_quiniplaya\05_auditoria"; Permissions: users-modify
+Name: "{app}\repositorio_quiniplaya\03_reducciones"; Permissions: users-modify
+Name: "{app}\repositorio_quiniplaya\04_oficial"; Permissions: users-modify
+Name: "{app}\repositorio_quiniplaya\05_resultados"; Permissions: users-modify
+Name: "{app}\repositorio_quiniplaya\06_auditoria"; Permissions: users-modify
 
 [Files]
 Source: "{#MyReleaseDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion

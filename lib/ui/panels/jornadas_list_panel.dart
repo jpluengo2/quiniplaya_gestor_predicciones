@@ -9,7 +9,7 @@ import '../../providers/quiniplaya_provider.dart';
 /// - Sin botón de alta ni de borrado (centralizados en el menú Operaciones).
 /// - Sin etiqueta de estado (el estado solo aparece en la barra superior).
 /// - Temporada a la derecha de la 1ª línea en cuadro amarillo del tamaño del ROI.
-/// - ROI a la derecha de la fecha en la 2ª línea.
+/// - ROI de la apuesta Oficial a la derecha de la fecha en la 2ª línea (tras Fase 3).
 /// - En anchos reducidos oculta temporada y ROI para mostrar únicamente Jornada y Fecha.
 class JornadasListPanel extends StatefulWidget {
   final bool isCompact;
@@ -72,7 +72,7 @@ class _JornadasListPanelState extends State<JornadasListPanel> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Utiliza el menú superior «Operaciones → 1. Alta de jornada (JSON)» para incorporar una nueva jornada.',
+                'Utiliza el menú superior «Operaciones → 1. Fase 1: Predicción» para incorporar una nueva jornada.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -95,7 +95,7 @@ class _JornadasListPanelState extends State<JornadasListPanel> {
         itemBuilder: (context, index) {
           final jornada = jornadas[index];
           final isSelected = selected?.idUnico == jornada.idUnico;
-          final roiGlobal = jornada.balance?.global.roiPorcentaje;
+          final roiOficial = jornada.balanceOficial?.roiPorcentaje;
 
           final selectedBg = isDark
               ? const Color(0xFF42360E)
@@ -186,16 +186,16 @@ class _JornadasListPanelState extends State<JornadasListPanel> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            if (showBadges && roiGlobal != null) ...[
+                            if (showBadges && roiOficial != null) ...[
                               const SizedBox(width: 6),
                               _MetricBadge(
                                 text:
-                                    'ROI ${roiGlobal >= 0 ? '+' : ''}${roiGlobal.toStringAsFixed(1)}%',
-                                backgroundColor: (roiGlobal >= 0
+                                    'ROI ${roiOficial >= 0 ? '+' : ''}${roiOficial.toStringAsFixed(1)}%',
+                                backgroundColor: (roiOficial >= 0
                                         ? Colors.green
                                         : Colors.red)
                                     .withValues(alpha: isDark ? 0.28 : 0.14),
-                                textColor: roiGlobal >= 0
+                                textColor: roiOficial >= 0
                                     ? (isDark
                                         ? Colors.green.shade200
                                         : Colors.green.shade800)

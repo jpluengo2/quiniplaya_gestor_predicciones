@@ -123,7 +123,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
               const Divider(),
               const SizedBox(height: 6),
               Text(
-                'Repositorio local (5 carpetas)',
+                'Repositorio local (6 carpetas)',
                 style: theme.textTheme.labelLarge?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
@@ -178,7 +178,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.info_outline),
                 title: Text('La Quiniplaya: Gestor de Predicciones'),
-                subtitle: Text('Windows Desktop (x64) · Versión 1.1.1'),
+                subtitle: Text('Windows Desktop (x64) · Versión 2.0.0'),
               ),
             ],
           ),

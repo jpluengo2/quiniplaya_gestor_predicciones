@@ -27,10 +27,10 @@
   ],
   "balance": {
     "global": {
-      "inversionEuros": 324.00,
-      "premiosEuros": 84.94,
-      "beneficioEuros": -239.06,
-      "roiPorcentaje": -73.78
+      "inversionEuros": 396.00,
+      "premiosEuros": 107.88,
+      "beneficioEuros": -288.12,
+      "roiPorcentaje": -72.76
     },
     "porEstrategia": {
       "Standar-5S": {
@@ -50,6 +50,12 @@
         "premiosEuros": 8.68,
         "beneficioEuros": -99.32,
         "roiPorcentaje": -91.96
+      },
+      "Oficial": {
+        "inversionEuros": 72.00,
+        "premiosEuros": 22.94,
+        "beneficioEuros": -49.06,
+        "roiPorcentaje": -68.14
       }
     }
   }
